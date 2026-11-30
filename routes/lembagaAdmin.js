@@ -470,7 +470,21 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
 
         const prokerWhere = { lembagaId, tahun: tahunAktifInt };
         if (!isPimpinanAtauBendahara(user) && user.id_bidang) {
-            prokerWhere.bidangId = user.id_bidang;
+            const rawBidangId = parseInt(user.id_bidang, 10);
+            const bidangAsal = Number.isInteger(rawBidangId)
+                ? await Bidang.findByPk(rawBidangId, { attributes: ['id', 'nama_bidang', 'lembagaId', 'tahun'] })
+                : null;
+            if (bidangAsal && parseInt(bidangAsal.tahun, 10) === tahunAktifInt && parseInt(bidangAsal.lembagaId, 10) === parseInt(lembagaId, 10)) {
+                prokerWhere.bidangId = bidangAsal.id;
+            } else if (bidangAsal && bidangAsal.nama_bidang) {
+                const bidangAktif = await Bidang.findOne({
+                    where: { lembagaId, tahun: tahunAktifInt, nama_bidang: bidangAsal.nama_bidang },
+                    attributes: ['id']
+                });
+                prokerWhere.bidangId = bidangAktif ? bidangAktif.id : rawBidangId;
+            } else {
+                prokerWhere.bidangId = rawBidangId;
+            }
         }
 
         const [lembaga, prokers] = await Promise.all([
@@ -493,8 +507,18 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
         worksheet.addRow([`REKAPITULASI PROGRAM KERJA & REALISASI TAHUN ${tahunAktifInt}`]);
         worksheet.addRow([]);
 
-        worksheet.getCell('A1').font = { bold: true, size: 13 };
-        worksheet.getCell('A2').font = { bold: true, size: 11 };
+        worksheet.mergeCells('A1:H1');
+        worksheet.mergeCells('A2:H2');
+
+        worksheet.getRow(1).height = 24;
+        worksheet.getRow(2).height = 20;
+        worksheet.getRow(3).height = 10;
+
+        worksheet.getCell('A1').font = { bold: true, size: 14, color: { argb: '1F4E78' } };
+        worksheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+
+        worksheet.getCell('A2').font = { bold: true, size: 11, color: { argb: '333333' } };
+        worksheet.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
 
         const headerRow = worksheet.addRow([
             'No', 'Nama Program Kerja', 'Bidang', 'Jenis',
@@ -545,8 +569,17 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
                 p.status || 'Aktif'
             ]);
 
-            row.alignment = { vertical: 'middle' };
+            const namaProkerText = String(p.nama_program || p.nama_proker || '');
+            const namaBidangText = String((p.Bidang && p.Bidang.nama_bidang) || '-');
+            const linesNama = Math.ceil(namaProkerText.length / 40) || 1;
+            const linesBidang = Math.ceil(namaBidangText.length / 32) || 1;
+            const maxLines = Math.max(linesNama, linesBidang, 1);
+
+            row.height = Math.max(22, maxLines * 16 + 6);
+            row.alignment = { vertical: 'middle', wrapText: true };
             row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+            row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+            row.getCell(3).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
             row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
             row.getCell(8).alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -568,8 +601,14 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
             '', 'TOTAL KESELURUHAN', '', '', sumRAB, sumRealisasi, sumSelisih, ''
         ]);
 
+        totalRow.height = 24;
         totalRow.font = { bold: true };
         totalRow.alignment = { vertical: 'middle' };
+        totalRow.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'F2F5F9' }
+        };
         totalRow.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
         totalRow.getCell(5).numFmt = '"Rp" #,##0';
         totalRow.getCell(6).numFmt = '"Rp" #,##0';
@@ -585,13 +624,13 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
         });
 
         worksheet.getColumn(1).width = 6;
-        worksheet.getColumn(2).width = 35;
-        worksheet.getColumn(3).width = 20;
-        worksheet.getColumn(4).width = 12;
+        worksheet.getColumn(2).width = 44;
+        worksheet.getColumn(3).width = 36;
+        worksheet.getColumn(4).width = 14;
         worksheet.getColumn(5).width = 20;
         worksheet.getColumn(6).width = 20;
-        worksheet.getColumn(7).width = 20;
-        worksheet.getColumn(8).width = 15;
+        worksheet.getColumn(7).width = 22;
+        worksheet.getColumn(8).width = 16;
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', `attachment; filename=Rekap-Keuangan-${tahunAktifInt}.xlsx`);
@@ -2116,10 +2155,28 @@ router.get('/rekap-global/print', isLoggedIn, async (req, res) => {
         const pengaturan = await getCachedPengaturan();
         const tahunAktifInt = getTahunAktifInt(pengaturan);
 
+        let prokerWhere = { lembagaId, tahun: tahunAktifInt };
+        let scopedBidang = null;
+
+        if (user && user.role === 'pengurus_bidang') {
+            const rawBidangId = user.id_bidang ? parseInt(user.id_bidang, 10) : null;
+            if (rawBidangId) {
+                const bidangAsal = await Bidang.findByPk(rawBidangId, { attributes: ['id', 'nama_bidang', 'lembagaId', 'tahun'] });
+                if (bidangAsal && parseInt(bidangAsal.tahun, 10) === tahunAktifInt && parseInt(bidangAsal.lembagaId, 10) === parseInt(lembagaId, 10)) {
+                    scopedBidang = bidangAsal;
+                } else if (bidangAsal && bidangAsal.nama_bidang) {
+                    scopedBidang = await Bidang.findOne({
+                        where: { lembagaId, tahun: tahunAktifInt, nama_bidang: bidangAsal.nama_bidang }
+                    });
+                }
+            }
+            prokerWhere.bidangId = scopedBidang ? scopedBidang.id : -1;
+        }
+
         const [lembaga, listProker] = await Promise.all([
             Lembaga.findByPk(lembagaId),
             Proker.findAll({
-                where: { lembagaId, tahun: tahunAktifInt },
+                where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang' },
                     { model: RincianBiaya, as: 'RincianBiayas' }

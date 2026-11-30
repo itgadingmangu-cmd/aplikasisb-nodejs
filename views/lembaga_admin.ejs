@@ -442,8 +442,9 @@
                                     <th rowspan="2" class="align-middle py-3 text-start" style="width: 26%;">Nama Program Kerja</th>
                                     <th rowspan="2" class="align-middle py-3" style="width: 15%;">Bidang</th>
                                     <th colspan="12" class="py-2">Bulan Pelaksanaan</th>
-                                    <th rowspan="2" class="align-middle py-3" style="width: 10%;">Status</th>
-                                    <th rowspan="2" class="align-middle py-3" style="width: 10%;">Aksi</th>
+                                    <th rowspan="2" class="align-middle py-3" style="width: 9%;">Status</th>
+                                    <th rowspan="2" class="align-middle py-3 text-center" style="width: 11%;">RAB</th>
+                                    <th rowspan="2" class="align-middle py-3" style="width: 9%;">Aksi</th>
                                 </tr>
                                 <tr class="small">
                                     <% for(let m = 1; m <= 12; m++) { %>
@@ -453,8 +454,18 @@
                             </thead>
                             <tbody>
                                 <% if (typeof prokers !== 'undefined' && prokers && prokers.length > 0) { %>
+                                    <% let _totalMatriksRab = 0; %>
                                     <% prokers.forEach((proker, index) => { %>
                                         <% const _lpjRow = (proker.Proposal && proker.Proposal.RealisasiLpj) ? proker.Proposal.RealisasiLpj : null; %>
+                                        <%
+                                            let _prokerRab = 0;
+                                            if (Array.isArray(proker.RincianBiayas) && proker.RincianBiayas.length > 0) {
+                                                _prokerRab = proker.RincianBiayas.reduce((acc, item) => acc + (parseFloat(item.total) || 0), 0);
+                                            } else if (typeof proker.pagu_rab !== 'undefined' && proker.pagu_rab !== null) {
+                                                _prokerRab = parseFloat(proker.pagu_rab) || 0;
+                                            }
+                                            _totalMatriksRab += _prokerRab;
+                                        %>
                                         <tr>
                                             <td class="fw-bold text-muted"><%= index + 1 %></td>
                                             <td class="text-start">
@@ -490,6 +501,9 @@
                                                     </span>
                                                 <% } %>
                                             </td>
+                                            <td class="text-center fw-semibold text-dark text-nowrap">
+                                                Rp <%= _prokerRab.toLocaleString('id-ID') %>
+                                            </td>
                                             <td>
                                                 <a href="/lembaga-admin/proker/proposal/<%= proker.id %>" class="btn btn-outline-primary btn-sm">
                                                     <i class="fas fa-eye"></i> Kelola
@@ -504,13 +518,35 @@
                                     <% }) %>
                                 <% } else { %>
                                     <tr>
-                                        <td colspan="17" class="text-center py-4 text-muted">
+                                        <td colspan="18" class="text-center py-4 text-muted">
                                             <i class="fas fa-folder-open fs-3 d-block mb-2 text-secondary opacity-50"></i>
                                             Belum ada Program Kerja terdaftar di lembaga ini.
                                         </td>
                                     </tr>
                                 <% } %>
                             </tbody>
+                            <% if (typeof prokers !== 'undefined' && prokers && prokers.length > 0) { %>
+                                <%
+                                    const _grandTotalRab = prokers.reduce((sum, itemProker) => {
+                                        if (Array.isArray(itemProker.RincianBiayas) && itemProker.RincianBiayas.length > 0) {
+                                            return sum + itemProker.RincianBiayas.reduce((s, r) => s + (parseFloat(r.total) || 0), 0);
+                                        }
+                                        if (typeof itemProker.pagu_rab !== 'undefined' && itemProker.pagu_rab !== null) {
+                                            return sum + (parseFloat(itemProker.pagu_rab) || 0);
+                                        }
+                                        return sum;
+                                    }, 0);
+                                %>
+                                <tfoot class="table-light">
+                                    <tr>
+                                        <td colspan="16" class="text-end fw-bold text-dark">Total Pagu RAB Matriks:</td>
+                                        <td class="text-center fw-bold text-primary text-nowrap">
+                                            Rp <%= _grandTotalRab.toLocaleString('id-ID') %>
+                                        </td>
+                                        <td></td>
+                                    </tr>
+                                </tfoot>
+                            <% } %>
                         </table>
                     </div>
                 </div>
