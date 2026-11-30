@@ -88,11 +88,15 @@
                                 Panel Ketua (Persetujuan Proposal)
                             <% } else if (typeof userSession !== 'undefined' && (userSession.id_bidang || isWakilBendaharaUser)) { %>
                                 <%
-                                    const _labelBidangPanel = (typeof bidangs !== 'undefined' && bidangs && bidangs.length > 0 && bidangs[0].nama_bidang)
-                                        ? bidangs[0].nama_bidang
-                                        : ((userSession.jabatan && String(userSession.jabatan).trim() !== '')
-                                            ? userSession.jabatan
-                                            : (userSession.nama_bidang || (isWakilBendaharaUser ? 'Wakil Bendahara' : 'Pengurus')));
+                                    const _listBidang = (typeof bidangs !== 'undefined' && Array.isArray(bidangs)) ? bidangs : [];
+                                    const _matchedBidang = _listBidang.find(b => String(b.id) === String(userSession.id_bidang));
+                                    const _labelBidangPanel = (_matchedBidang && _matchedBidang.nama_bidang)
+                                        ? _matchedBidang.nama_bidang
+                                        : ((userSession.nama_bidang && String(userSession.nama_bidang).trim() !== '')
+                                            ? userSession.nama_bidang
+                                            : ((userSession.jabatan && String(userSession.jabatan).trim() !== '')
+                                                ? userSession.jabatan
+                                                : 'Pengurus'));
                                 %>
                                 Panel Bidang: <%= _labelBidangPanel %>
                             <% } else { %>

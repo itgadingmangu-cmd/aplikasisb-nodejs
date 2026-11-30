@@ -100,7 +100,18 @@
                                         <tbody>
                                             <% if (lembagaData && lembagaData.Bidangs && lembagaData.Bidangs.length > 0) { %>
                                                 <% lembagaData.Bidangs.forEach((b, index) => { %>
-                                                    <% const pengurusUser = Array.isArray(b.Users) ? (b.Users.find(u => u.role === 'pengurus_bidang') || b.Users[0] || null) : null; %>
+                                                    <%
+    const _usersList = Array.isArray(b.Users) ? b.Users : [];
+    const _isBendaharaBidang = String(b.nama_bidang || '').trim().toLowerCase() === 'bendahara';
+    const _bendaharaUtamaUser = _isBendaharaBidang
+        ? (_usersList.find(u => {
+            const un = String(u.username || '').toLowerCase();
+            const jb = String(u.jabatan || '').toLowerCase();
+            return !un.includes('wakil') && !jb.includes('wakil') && (un.includes('bendahara') || jb.includes('bendahara') || u.role === 'admin_lembaga');
+        }) || null)
+        : null;
+    const pengurusUser = _bendaharaUtamaUser || _usersList.find(u => u.role === 'pengurus_bidang') || _usersList[0] || null;
+%>
                                                     <tr>
                                                         <td>
                                                             <% if (!pengurusUser) { %>
