@@ -143,50 +143,29 @@
                 </div>
             </div>
 
-            <%
-                const roleLabelMap = {
-                    super_admin: 'Super Admin',
-                    admin_lembaga: 'Admin Lembaga',
-                    bendahara: 'Bendahara Utama',
-                    ketua_bidang: 'Ketua Bidang',
-                    pengurus: 'Pengurus Lembaga',
-                    user: 'Pengaju'
-                };
-                const rawJabatan = (userSession && userSession.jabatan && String(userSession.jabatan).trim() !== '')
-                    ? String(userSession.jabatan).trim()
-                    : '';
-                const rawRole = (userSession && userSession.role) ? String(userSession.role).trim() : '';
-                const jabatanPengaju = rawJabatan
-                    || roleLabelMap[rawRole]
-                    || (rawRole ? rawRole.replace(/[_-]+/g, ' ').replace(/w/g, c => c.toUpperCase()) : 'Bendahara Utama');
-            %>
-            <!-- Baris Pertama: Pengaju Sesuai Jabatan/Role (Kiri) & Ketua Lembaga + Stempel (Kanan) -->
+            <!-- Baris Pertama: Bendahara Utama (Kiri) & Ketua Lembaga + Stempel (Kanan) -->
             <div class="row text-center">
                 <div class="col-6 mb-4">
                     <p class="mb-1">Diajukan Oleh,</p>
-                    <p class="fw-bold mb-2"><%= jabatanPengaju %></p>
-                    <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 6px auto; display: flex; align-items: flex-end; justify-content: center;">
+                    <p class="fw-bold mb-2">Ketua Bidang</p>
+                    <div class="signature-box mb-2">
                         <% if (userSession && userSession.ttd) { %>
-                            <div style="position: relative; z-index: 1; margin-bottom: 18px;">
-                                <img src="/uploads/logo/<%= userSession.ttd %>" alt="TTD Pengaju" style="max-height: 84px; width: auto; object-fit: contain;">
-                            </div>
+                            <img src="/uploads/logo/<%= userSession.ttd %>" alt="TTD Bendahara" style="max-height: 85px; width: auto; object-fit: contain;">
                         <% } %>
                     </div>
-                    <p class="fw-bold mb-0 text-decoration-underline"><%= (userSession && userSession.nama_lengkap) ? userSession.nama_lengkap : '-' %></p>
+                    <p class="fw-bold mb-0 text-decoration-underline"><%= userSession.nama_lengkap || '-' %></p>
                 </div>
                 <div class="col-6 mb-4 position-relative">
                     <p class="mb-1">Mengetahui,</p>
                     <p class="fw-bold mb-2">Ketua <%= lembaga.nama_organisasi %></p>
-                    <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 6px auto; display: flex; align-items: flex-end; justify-content: center;">
+                    <div class="signature-box mb-2">
                         <% if (lembaga.stempel) { %>
-                            <div style="position: absolute; top: 2px; left: 10px; opacity: 0.88; pointer-events: none; z-index: 3;">
-                                <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="height: 106px; width: auto; object-fit: contain;">
+                            <div style="position: absolute; left: 20%; transform: translateX(-50%); top: -25px; opacity: 0.85; pointer-events: none; z-index: 2;">
+                                <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="width: 180px; height: 150px; object-fit: contain;">
                             </div>
                         <% } %>
                         <% if (lembaga.ttd_ketua) { %>
-                            <div style="position: relative; z-index: 1; margin-bottom: 18px;">
-                                <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 84px; width: auto; object-fit: contain;">
-                            </div>
+                            <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 85px; width: auto; object-fit: contain; position: relative; z-index: 1;">
                         <% } %>
                     </div>
                     <p class="fw-bold mb-0 text-decoration-underline"><%= lembaga.nama_ketua || '-' %></p>

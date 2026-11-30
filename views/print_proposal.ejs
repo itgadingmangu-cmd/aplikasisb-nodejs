@@ -259,10 +259,10 @@
                         <p class="mb-1">Mengetahui,</p>
                         <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
                         
-                        <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 6px auto; display: flex; align-items: flex-end; justify-content: center;">
+                        <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 8px auto; display: flex; align-items: flex-end; justify-content: center;">
                             <% if (showStempel && lembaga.stempel) { %>
-                                <div style="position: absolute; top: 2px; left: 10px; opacity: 0.88; pointer-events: none; z-index: 3;">
-                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="height: 106px; width: auto; object-fit: contain;">
+                                <div style="position: absolute; top: 2px; left: 3px; opacity: 0.88; pointer-events: none; z-index: 3;">
+                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="height: 130px; width: auto; object-fit: contain;">
                                 </div>
                             <% } %>
 
