@@ -52,6 +52,40 @@
         }
         /* Mengangkat konten asli agar tetap bisa diklik/diblok di atas watermark */
         .content-wrapper { position: relative; z-index: 1; }
+        /* Stempel di sebelah kiri di atas TTD, TTD naik dan stempel diperbesar */
+        .ttd-stempel-container {
+            position: relative;
+            height: 142px;
+            width: 290px;
+            margin: 0 auto 6px auto;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        .ttd-stempel-container .stempel-layer {
+            position: absolute;
+            top: 0px;
+            left: 10px;
+            opacity: 0.9;
+            pointer-events: none;
+            z-index: 3;
+        }
+        .ttd-stempel-container .stempel-layer img {
+            height: 112px;
+            width: auto;
+            object-fit: contain;
+        }
+        .ttd-stempel-container .ttd-layer {
+            position: relative;
+            z-index: 1;
+            margin-bottom: 24px;
+        }
+        .ttd-stempel-container .ttd-layer img {
+            max-height: 88px;
+            width: auto;
+            object-fit: contain;
+        }
+
         /* ATURAN KETAT: Mencegah blok tanda tangan terpotong ke halaman berikutnya */
         .page-break-safe {
             page-break-inside: avoid;
@@ -263,16 +297,16 @@
                             <p class="mb-1">Mengetahui,</p>
                             <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
                             
-                            <div class="ttd-stempel-container mb-2 d-flex flex-column align-items-center justify-content-center" style="min-height: 120px;">
+                            <div class="ttd-stempel-container">
                                 <% if (canRenderStempelTtd) { %>
                                     <% if (showStempel && lembaga.stempel) { %>
-                                        <div class="stempel-item mb-1" style="opacity: 0.88; pointer-events: none;">
-                                            <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="max-height: 75px; width: auto; object-fit: contain;">
+                                        <div class="stempel-layer">
+                                            <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga">
                                         </div>
                                     <% } %>
                                     <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
-                                        <div class="ttd-item">
-                                            <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 70px; width: auto; object-fit: contain;">
+                                        <div class="ttd-layer">
+                                            <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua">
                                         </div>
                                     <% } %>
                                 <% } %>
@@ -290,10 +324,10 @@
                             <p class="mb-1">Mengesahkan / Menyetujui,</p>
                             <p class="fw-bold mb-2">Pembina <%= toTitleCase(lembaga.nama_organisasi) %></p>
                             
-                            <div class="ttd-stempel-container mb-2 d-flex flex-column align-items-center justify-content-center" style="min-height: 120px;">
+                            <div class="ttd-stempel-container">
                                 <% if (canRenderStempelTtd && showTtdPembinaImg && lembaga.ttd_pembina_senkom) { %>
-                                    <div class="ttd-item">
-                                        <img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina" style="max-height: 70px; width: auto; object-fit: contain;">
+                                    <div class="ttd-layer">
+                                        <img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina">
                                     </div>
                                 <% } %>
                             </div>
@@ -351,13 +385,13 @@
                 let html = '';
                 if (idx === 0) {
                     if (optShowStempel) {
-                        html += '<div class="stempel-item mb-1" style="opacity: 0.88; pointer-events: none;"><img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="max-height: 75px; width: auto; object-fit: contain;"></div>';
+                        html += '<div class="stempel-layer"><img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga"></div>';
                     }
                     if (optShowTtdKetua) {
-                        html += '<div class="ttd-item"><img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 70px; width: auto; object-fit: contain;"></div>';
+                        html += '<div class="ttd-layer"><img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua"></div>';
                     }
                 } else if (idx === 1 && optShowTtdPembina) {
-                    html += '<div class="ttd-item"><img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina" style="max-height: 70px; width: auto; object-fit: contain;"></div>';
+                    html += '<div class="ttd-layer"><img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina"></div>';
                 }
                 box.innerHTML = html;
             });
