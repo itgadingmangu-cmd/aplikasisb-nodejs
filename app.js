@@ -125,10 +125,21 @@ function invalidateLoginLembagaCache() {
 }
 
 // --- KONFIGURASI EXPRESS ---
+try {
+    const compression = require('compression');
+    app.use(compression());
+} catch (_) {
+    // Abaikan bila modul compression belum diinstal
+}
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.set('view engine', 'ejs');
-app.use(express.static(path.join(__dirname, 'public')));
+if (process.env.NODE_ENV === 'production') {
+    app.enable('view cache');
+}
+app.use(express.static(path.join(__dirname, 'public'), {
+    maxAge: process.env.NODE_ENV === 'production' ? '1d' : 0
+}));
 app.set('trust proxy', true);
 
 app.use(session({

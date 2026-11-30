@@ -323,26 +323,48 @@ const uploadRealisasi = multer({
     }
 }).single('bukti_nota');
 
-// --- MIDDLEWARE AUTENTIKASI & OTORISASI KETAT ---
-async function attachActiveLembagaLocals(req, res) {
-    const user = req.session && req.session.user ? req.session.user : null;
-    const lembagaId = getActiveLembagaId(user);
-    if (!lembagaId) return null;
+// --- CACHE SINGKAT LEMBAGA AKTIF PER REQUEST ---
+const activeLembagaCache = new Map();
+const ACTIVE_LEMBAGA_TTL_MS = 15 * 1000;
 
-    let activeOrg = null;
+async function getCachedActiveLembaga(lembagaId) {
+    const key = String(lembagaId);
+    const now = Date.now();
+    const cached = activeLembagaCache.get(key);
+    if (cached && (now - cached.at) < ACTIVE_LEMBAGA_TTL_MS) {
+        return cached.data;
+    }
+
+    let org = null;
     try {
-        activeOrg = await Lembaga.findByPk(lembagaId, {
+        org = await Lembaga.findByPk(lembagaId, {
             attributes: ['id', 'nama_organisasi', 'nama_ketua', 'logo', 'kop_surat', 'stempel', 'alamat', 'nomor_hp', 'batas_anggaran_proposal']
         });
     } catch (_) {
         try {
-            activeOrg = await Lembaga.findByPk(lembagaId, {
+            org = await Lembaga.findByPk(lembagaId, {
                 attributes: ['id', 'nama_organisasi', 'logo']
             });
         } catch (err) {
             console.error('[LEMBAGA-LOCALS-WARN]:', err.message);
         }
     }
+
+    if (org) {
+        const plain = typeof org.get === 'function' ? org.get({ plain: true }) : org;
+        activeLembagaCache.set(key, { at: now, data: plain });
+        return plain;
+    }
+    return null;
+}
+
+// --- MIDDLEWARE AUTENTIKASI & OTORISASI KETAT ---
+async function attachActiveLembagaLocals(req, res) {
+    const user = req.session && req.session.user ? req.session.user : null;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return null;
+
+    const activeOrg = await getCachedActiveLembaga(lembagaId);
 
     if (activeOrg) {
         const plainOrg = typeof activeOrg.get === 'function' ? activeOrg.get({ plain: true }) : activeOrg;
@@ -488,13 +510,13 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
         }
 
         const [lembaga, prokers] = await Promise.all([
-            Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] }),
+            res.locals.activeLembaga ? Promise.resolve(res.locals.activeLembaga) : Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] }),
             Proker.findAll({
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
-                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'total'] },
-                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'nominal_realisasi'] }
+                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total'], separate: true },
+                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'prokerId', 'nominal_realisasi'], separate: true }
                 ],
                 order: [['bidangId', 'ASC'], ['id', 'ASC']]
             })
@@ -659,7 +681,7 @@ router.get('/bendahara/rekapitulasi', isLoggedIn, ensureBendaharaUtama, async (r
         const tahunAktifInt = getTahunAktifInt(pengaturan);
 
         const [lembagaData, bidangs, prokers] = await Promise.all([
-            Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
+            res.locals.activeLembaga ? Promise.resolve(res.locals.activeLembaga) : Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
             Bidang.findAll({
                 where: { lembagaId, tahun: tahunAktifInt },
                 order: [['id', 'ASC']]
@@ -669,8 +691,8 @@ router.get('/bendahara/rekapitulasi', isLoggedIn, ensureBendaharaUtama, async (r
                 include: [
                     { model: Bidang, as: 'Bidang' },
                     { model: Proposal, as: 'Proposal' },
-                    { model: RincianBiaya, as: 'RincianBiayas' },
-                    { model: RealisasiBiaya, as: 'Realisasis' }
+                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total'], separate: true },
+                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'prokerId', 'nominal_realisasi'], separate: true }
                 ],
                 order: [['id', 'ASC']]
             })
@@ -781,8 +803,8 @@ router.get('/', isLoggedIn, async (req, res) => {
                         as: 'Proposal',
                         include: [{ model: RealisasiLpj, as: 'RealisasiLpj' }]
                     },
-                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total', 'bulan'] },
-                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'prokerId', 'nominal_realisasi'] }
+                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total', 'bulan'], separate: true },
+                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'prokerId', 'nominal_realisasi'], separate: true }
                 ],
                 order: [['id', 'ASC']]
             }),
@@ -1443,13 +1465,13 @@ router.get('/proker', isLoggedIn, async (req, res) => {
             : { lembagaId, bidangId: user.id_bidang || -1, tahun: tahunAktifInt };
 
         const [lembagaData, bidangs, prokers] = await Promise.all([
-            Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
+            res.locals.activeLembaga ? Promise.resolve(res.locals.activeLembaga) : Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
             Bidang.findAll({ where: bidangWhere, order: [['id', 'ASC']] }),
             Proker.findAll({
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
-                    { model: RincianBiaya, as: 'RincianBiayas' }
+                    { model: RincianBiaya, as: 'RincianBiayas', separate: true }
                 ],
                 order: [['id', 'ASC']]
             })
@@ -1636,7 +1658,7 @@ router.get('/proker/rab/:id', isLoggedIn, async (req, res) => {
             include: [
                 { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
                 { model: Lembaga, as: 'Lembaga', attributes: LEMBAGA_LIGHT_ATTRIBUTES },
-                { model: RincianBiaya, as: 'RincianBiayas' }
+                { model: RincianBiaya, as: 'RincianBiayas', separate: true }
             ]
         });
 
@@ -1852,13 +1874,13 @@ router.get('/anggaran', isLoggedIn, async (req, res) => {
             : { lembagaId, bidangId: user.id_bidang || -1, tahun: tahunAktifInt };
 
         const [lembagaData, bidangs, prokers] = await Promise.all([
-            Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
+            res.locals.activeLembaga ? Promise.resolve(res.locals.activeLembaga) : Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
             Bidang.findAll({ where: bidangWhere, order: [['id', 'ASC']] }),
             Proker.findAll({
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
-                    { model: RincianBiaya, as: 'RincianBiayas' }
+                    { model: RincianBiaya, as: 'RincianBiayas', separate: true }
                 ],
                 order: [['id', 'ASC']]
             })
@@ -1899,14 +1921,14 @@ router.get('/realisasi', isLoggedIn, async (req, res) => {
             : { lembagaId, bidangId: user.id_bidang || -1, tahun: tahunAktifInt };
 
         const [lembagaData, bidangs, prokers] = await Promise.all([
-            Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
+            res.locals.activeLembaga ? Promise.resolve(res.locals.activeLembaga) : Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
             Bidang.findAll({ where: bidangWhere, order: [['id', 'ASC']] }),
             Proker.findAll({
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
-                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total'] },
-                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'prokerId', 'nominal_realisasi'] }
+                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total'], separate: true },
+                    { model: RealisasiBiaya, as: 'Realisasis', attributes: ['id', 'prokerId', 'nominal_realisasi'], separate: true }
                 ],
                 order: [['id', 'ASC']]
             })
@@ -1947,7 +1969,7 @@ router.get('/proker/realisasi/:id', isLoggedIn, async (req, res) => {
             include: [
                 { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
                 { model: Lembaga, as: 'Lembaga', attributes: LEMBAGA_LIGHT_ATTRIBUTES },
-                { model: RincianBiaya, as: 'RincianBiayas' },
+                { model: RincianBiaya, as: 'RincianBiayas', separate: true },
                 { model: RealisasiBiaya, as: 'Realisasis' },
                 {
                     model: Proposal,
@@ -2179,7 +2201,7 @@ router.get('/rekap-global/print', isLoggedIn, async (req, res) => {
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang' },
-                    { model: RincianBiaya, as: 'RincianBiayas' }
+                    { model: RincianBiaya, as: 'RincianBiayas', separate: true }
                 ],
                 order: [['bidangId', 'ASC'], ['id', 'ASC']]
             })
@@ -2306,7 +2328,7 @@ router.get('/realisasi/print', isLoggedIn, async (req, res) => {
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang' },
-                    { model: RincianBiaya, as: 'RincianBiayas' },
+                    { model: RincianBiaya, as: 'RincianBiayas', separate: true },
                     {
                         model: RealisasiBiaya,
                         as: 'Realisasis',
@@ -2584,7 +2606,7 @@ router.get('/proker/proposal/print/:id', isLoggedIn, async (req, res) => {
                     as: 'Proker',
                     include: [
                         { model: Bidang, as: 'Bidang' },
-                        { model: RincianBiaya, as: 'RincianBiayas' }
+                        { model: RincianBiaya, as: 'RincianBiayas', separate: true }
                     ]
                 },
                 { model: User, as: 'User', attributes: USER_SAFE_ATTRIBUTES }
