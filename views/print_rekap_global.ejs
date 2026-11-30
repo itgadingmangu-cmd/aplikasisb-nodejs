@@ -52,11 +52,11 @@
         }
         /* Mengangkat konten asli agar tetap bisa diklik/diblok di atas watermark */
         .content-wrapper { position: relative; z-index: 1; }
-        /* Stempel di sebelah kiri di atas TTD, TTD naik dan stempel diperbesar */
+        /* Standar Seragam Stempel (Kiri-Atas) & TTD (Bawah Tengah) */
         .ttd-stempel-container {
             position: relative;
-            height: 142px;
-            width: 290px;
+            height: 138px;
+            width: 280px;
             margin: 0 auto 6px auto;
             display: flex;
             align-items: flex-end;
@@ -64,24 +64,24 @@
         }
         .ttd-stempel-container .stempel-layer {
             position: absolute;
-            top: 0px;
+            top: 2px;
             left: 10px;
-            opacity: 0.9;
+            opacity: 0.88;
             pointer-events: none;
             z-index: 3;
         }
         .ttd-stempel-container .stempel-layer img {
-            height: 112px;
+            height: 106px;
             width: auto;
             object-fit: contain;
         }
         .ttd-stempel-container .ttd-layer {
             position: relative;
             z-index: 1;
-            margin-bottom: 24px;
+            margin-bottom: 18px;
         }
         .ttd-stempel-container .ttd-layer img {
-            max-height: 88px;
+            max-height: 84px;
             width: auto;
             object-fit: contain;
         }

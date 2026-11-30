@@ -235,40 +235,19 @@
                             <% } %>
                         </p>
                         
-                        <div class="signature-box mb-2" style="min-height: 100px;">
-                            <% 
-                                // Prioritaskan mengambil TTD dari user pembuat proposal (proposal.User.ttd), fallback ke lembaga.ttd_pengaju
-                                let ttdPengajuProposal = (proposal.User && proposal.User.ttd) ? proposal.User.ttd : lembaga.ttd_pengaju;
-                            %>
-                            <% if (showTtdPengajuImg && ttdPengajuProposal) { %>
-                                <img src="/uploads/logo/<%= ttdPengajuProposal %>" alt="TTD Pengaju" style="max-height: 100px; width: auto; object-fit: contain;">
-                            <% } %>
-                        </div>
-
-                        <p class="fw-bold mb-0 text-decoration-underline"><%= (proposal.User && proposal.User.nama_lengkap) ? proposal.User.nama_lengkap : ((typeof userSession !== 'undefined' && userSession.nama_lengkap) ? userSession.nama_lengkap : '-') %></p>
-                    </div>
-                <% } else { %>
-                    <div class="col-6 mb-4"></div>
-                <% } %>
-
-                <!-- 2. Kolom Ketua Lembaga & Stempel -->
-                <% if (showKetua) { %>
-                    <div class="col-6 mb-4 position-relative">
-                        <p class="mb-1">Mengetahui,</p>
-                        <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
-                        
-                        <div class="signature-box mb-2 d-flex align-items-center justify-content-center" style="min-height: 112px;">
+                        <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 6px auto; display: flex; align-items: flex-end; justify-content: center;">
                             <% if (showStempel && lembaga.stempel) { %>
-                                <div style="position: absolute; left: 12%; transform: translateX(-50%); top: 12px; opacity: 0.88; pointer-events: none; z-index: 2;">
-                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="width: 220px; height: 112px; object-fit: contain;">
+                                <div style="position: absolute; top: 2px; left: 10px; opacity: 0.88; pointer-events: none; z-index: 3;">
+                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="height: 106px; width: auto; object-fit: contain;">
                                 </div>
                             <% } %>
 
                             <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
-                                <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 98px; width: auto; object-fit: contain; position: relative; z-index: 1; margin: 0 auto;">
+                                <div style="position: relative; z-index: 1; margin-bottom: 18px;">
+                                    <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 84px; width: auto; object-fit: contain;">
+                                </div>
                             <% } %>
                         </div>
-
                         <p class="fw-bold mb-0 text-decoration-underline"><%= lembaga.nama_ketua || 'Agus Efendy' %></p>
                     </div>
                 <% } else { %>
