@@ -86,10 +86,15 @@
                                 Panel Bendahara Utama (Eksekusi Pencairan)
                             <% } else if (isKetuaUser) { %>
                                 Panel Ketua (Persetujuan Proposal)
-                            <% } else if (typeof userSession !== 'undefined' && !isWakilBendaharaUser && userSession.id_bidang) { %>
-                                Panel Bidang: <%= (typeof bidangs !== 'undefined' && bidangs.length > 0) ? bidangs[0].nama_bidang : (userSession.nama_bidang || 'Pengurus') %>
-                            <% } else if (isWakilBendaharaUser) { %>
-                                Panel Bidang: Wakil Bendahara
+                            <% } else if (typeof userSession !== 'undefined' && (userSession.id_bidang || isWakilBendaharaUser)) { %>
+                                <%
+                                    const _labelBidangPanel = (typeof bidangs !== 'undefined' && bidangs && bidangs.length > 0 && bidangs[0].nama_bidang)
+                                        ? bidangs[0].nama_bidang
+                                        : ((userSession.jabatan && String(userSession.jabatan).trim() !== '')
+                                            ? userSession.jabatan
+                                            : (userSession.nama_bidang || (isWakilBendaharaUser ? 'Wakil Bendahara' : 'Pengurus')));
+                                %>
+                                Panel Bidang: <%= _labelBidangPanel %>
                             <% } else { %>
                                 Panel Pimpinan Lembaga / Admin
                             <% } %>
