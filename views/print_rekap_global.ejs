@@ -227,7 +227,11 @@
                 let showKetua          = Boolean(lembaga.print_ketua);
                 
                 let showPembinaLembaga = Boolean(lembaga.print_pembina);        
-                let show6Pembina       = Boolean(lembaga.print_pembina_lembaga); 
+                let show6Pembina       = Boolean(lembaga.print_pembina_lembaga);
+
+                // Saat review (draft tampil), TTD & stempel dikosongkan; muncul saat mode bersih/final jika diaktifkan
+                let isReviewDraftDefault = true;
+                let canRenderStempelTtd = !isReviewDraftDefault; 
 
                 function toTitleCase(str) {
                     if (!str) return '';
@@ -259,16 +263,18 @@
                             <p class="mb-1">Mengetahui,</p>
                             <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
                             
-                            <div class="signature-box mb-2" style="min-height: 95px;">
-                                <!-- Stempel Digital Terisolasi -->
-                                <% if (showStempel && lembaga.stempel) { %>
-                                    <div style="position: absolute; left: 22%; transform: translateX(-50%); top: 5px; opacity: 0.85; pointer-events: none; z-index: 2;">
-                                        <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="width: 210px; height: 100px; object-fit: contain;">
-                                    </div>
-                                <% } %>
-
-                                <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
-                                    <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 95px; width: auto; object-fit: contain; position: relative; z-index: 1;">
+                            <div class="ttd-stempel-container mb-2 d-flex flex-column align-items-center justify-content-center" style="min-height: 120px;">
+                                <% if (canRenderStempelTtd) { %>
+                                    <% if (showStempel && lembaga.stempel) { %>
+                                        <div class="stempel-item mb-1" style="opacity: 0.88; pointer-events: none;">
+                                            <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="max-height: 75px; width: auto; object-fit: contain;">
+                                        </div>
+                                    <% } %>
+                                    <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
+                                        <div class="ttd-item">
+                                            <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 70px; width: auto; object-fit: contain;">
+                                        </div>
+                                    <% } %>
                                 <% } %>
                             </div>
 
@@ -284,9 +290,11 @@
                             <p class="mb-1">Mengesahkan / Menyetujui,</p>
                             <p class="fw-bold mb-2">Pembina <%= toTitleCase(lembaga.nama_organisasi) %></p>
                             
-                            <div class="signature-box mb-2" style="min-height: 95px;">
-                                <% if (showTtdPembinaImg && lembaga.ttd_pembina_senkom) { %>
-                                    <img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina" style="max-height: 95px; object-fit: contain;">
+                            <div class="ttd-stempel-container mb-2 d-flex flex-column align-items-center justify-content-center" style="min-height: 120px;">
+                                <% if (canRenderStempelTtd && showTtdPembinaImg && lembaga.ttd_pembina_senkom) { %>
+                                    <div class="ttd-item">
+                                        <img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina" style="max-height: 70px; width: auto; object-fit: contain;">
+                                    </div>
                                 <% } %>
                             </div>
                             <p class="fw-bold mb-0 text-decoration-underline"><%= lembaga.pembina_senkom %></p>
@@ -329,12 +337,41 @@
 
     <!-- Script Fungsi Tombol Draft -->
     <script>
+        const optShowStempel = <%= JSON.stringify(Boolean(showStempel && lembaga.stempel)) %>;
+        const optShowTtdKetua = <%= JSON.stringify(Boolean(showTtdKetuaImg && lembaga.ttd_ketua)) %>;
+        const optShowTtdPembina = <%= JSON.stringify(Boolean(showTtdPembinaImg && lembaga.ttd_pembina_senkom)) %>;
+
+        function renderSignStamp(isDraft) {
+            const ketuaContainers = document.querySelectorAll('.ttd-stempel-container');
+            ketuaContainers.forEach((box, idx) => {
+                if (isDraft) {
+                    box.innerHTML = '';
+                    return;
+                }
+                let html = '';
+                if (idx === 0) {
+                    if (optShowStempel) {
+                        html += '<div class="stempel-item mb-1" style="opacity: 0.88; pointer-events: none;"><img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="max-height: 75px; width: auto; object-fit: contain;"></div>';
+                    }
+                    if (optShowTtdKetua) {
+                        html += '<div class="ttd-item"><img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 70px; width: auto; object-fit: contain;"></div>';
+                    }
+                } else if (idx === 1 && optShowTtdPembina) {
+                    html += '<div class="ttd-item"><img src="/uploads/logo/<%= lembaga.ttd_pembina_senkom %>" alt="TTD Pembina" style="max-height: 70px; width: auto; object-fit: contain;"></div>';
+                }
+                box.innerHTML = html;
+            });
+        }
+
         function toggleDraft() {
             const wm = document.getElementById('watermarkElement');
-            if (wm.style.display === 'none') {
+            const isCurrentlyHidden = wm.style.display === 'none';
+            if (isCurrentlyHidden) {
                 wm.style.display = 'block';
+                renderSignStamp(true);
             } else {
                 wm.style.display = 'none';
+                renderSignStamp(false);
             }
         }
     </script>
