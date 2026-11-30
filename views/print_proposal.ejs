@@ -257,15 +257,15 @@
                         <p class="mb-1">Mengetahui,</p>
                         <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
                         
-                        <div class="signature-box mb-2" style="min-height: 100px;">
+                        <div class="signature-box mb-2 d-flex align-items-center justify-content-center" style="min-height: 112px;">
                             <% if (showStempel && lembaga.stempel) { %>
-                                <div style="position: absolute; left: 15%; transform: translateX(-50%); top: 15px; opacity: 0.85; pointer-events: none; z-index: 2;">
-                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="width: 200px; height: 100px; object-fit: contain;">
+                                <div style="position: absolute; left: 12%; transform: translateX(-50%); top: 12px; opacity: 0.88; pointer-events: none; z-index: 2;">
+                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="width: 220px; height: 112px; object-fit: contain;">
                                 </div>
                             <% } %>
 
                             <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
-                                <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 100px; width: auto; object-fit: contain; position: relative; z-index: 1;">
+                                <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 98px; width: auto; object-fit: contain; position: relative; z-index: 1; margin: 0 auto;">
                             <% } %>
                         </div>
 
