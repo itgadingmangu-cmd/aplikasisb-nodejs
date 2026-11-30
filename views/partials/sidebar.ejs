@@ -245,7 +245,7 @@
 <script>
     document.addEventListener("DOMContentLoaded", function() {
         const currentPath = window.location.pathname;
-        const subLinks = document.querySelectorAll('.sub-menu-link');
+        const subLinks = document.querySelectorAll('#sidebarNav .sub-menu-link');
         subLinks.forEach(link => {
             if (link.getAttribute('href') === currentPath) {
                 link.classList.add('fw-bold', 'bg-white', 'bg-opacity-25', 'rounded');

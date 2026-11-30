@@ -1471,7 +1471,7 @@ router.get('/proker', isLoggedIn, async (req, res) => {
                 where: prokerWhere,
                 include: [
                     { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] },
-                    { model: RincianBiaya, as: 'RincianBiayas', separate: true }
+                    { model: RincianBiaya, as: 'RincianBiayas', attributes: ['id', 'prokerId', 'total'], separate: true }
                 ],
                 order: [['id', 'ASC']]
             })

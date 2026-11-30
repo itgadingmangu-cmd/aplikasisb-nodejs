@@ -49,74 +49,7 @@
                 <% } %>
 
                 <div class="row g-4">
-                    <!-- Form Tambah Proker (Kolom Kiri) -->
-                    <div class="col-lg-4">
-                        <div class="card p-4 bg-white shadow-sm">
-                            <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">
-                                <i class="fas fa-plus-circle text-primary me-2"></i> Tambah Program Kerja
-                            </h5>
-                            <form action="/lembaga-admin/proker/tambah" method="POST">
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold small">Nama Program Kerja</label>
-                                    <input type="text" class="form-control" name="nama_program" placeholder="Contoh: Pelatihan Jaringan LAN" required>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold small">Bidang Penanggung Jawab</label>
-                                    <select class="form-select" name="bidangId" required>
-                                        <option value="">-- Pilih Bidang (<%= pengaturan.tahun_aktif %>) --</option>
-                                        <% if (lembagaData && lembagaData.Bidangs) { %>
-                                            <% lembagaData.Bidangs.forEach(b => { %>
-                                                <option value="<%= b.id %>"><%= b.nama_bidang %></option>
-                                            <% }) %>
-                                        <% } %>
-                                    </select>
-                                </div>
-
-                                <!-- Jenis Kegiatan / Anggaran (Reguler vs Insidentil) -->
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold small text-primary">Jenis Kegiatan / Anggaran <span class="text-danger">*</span></label>
-                                    <select class="form-select border-primary shadow-sm" name="jenis" required>
-                                        <option value="Reguler" selected>🟢 Reguler (Sesuai RAB / Program Utama)</option>
-                                        <option value="Insidentil">🟠 Insidentil (Di Luar RAB / Tambahan / Darurat)</option>
-                                    </select>
-                                    <div class="form-text small text-muted">Pilih Insidentil jika kegiatan berada di luar Rencana Anggaran Biaya utama.</div>
-                                </div>
-
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold small">Bulan Pelaksanaan (Centang Bulan)</label>
-                                    <div class="row g-2 bg-light p-3 rounded border">
-                                        <% for(let i = 1; i <= 12; i++) { %>
-                                            <div class="col-3 text-center">
-                                                <div class="form-check d-inline-block">
-                                                    <input class="form-check-input" type="checkbox" name="bulan" value="<%= i %>" id="bulan<%= i %>">
-                                                    <label class="form-check-label small fw-bold d-block" for="bulan<%= i %>">Bln <%= i %></label>
-                                                </div>
-                                            </div>
-                                        <% } %>
-                                    </div>
-                                    <div class="form-text small">Centang bulan-bulan pelaksanaan kegiatan.</div>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold small">Status Program</label>
-                                    <select class="form-select" name="status">
-                                        <option value="Direncanakan">Direncanakan</option>
-                                        <option value="Sedang Berjalan">Sedang Berjalan</option>
-                                        <option value="Selesai">Selesai</option>
-                                    </select>
-                                </div>
-                                <div class="mb-4">
-                                    <label class="form-label fw-bold small">Deskripsi / Sasaran</label>
-                                    <textarea class="form-control" name="deskripsi" rows="3" placeholder="Uraian singkat tujuan proker..."></textarea>
-                                </div>
-                                <button type="submit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm">
-                                    <i class="fas fa-save me-1"></i> Simpan Program Kerja
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-
-                    <!-- Tabel Daftar Proker (Kolom Kanan) -->
-                    <div class="col-lg-8">
+<div class="col-12">
                         <div class="card p-4 bg-white h-100 shadow-sm">
                             <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">
                                 <i class="fas fa-tasks text-success me-2"></i> Daftar Program Kerja (<%= pengaturan.tahun_aktif %>)
@@ -191,6 +124,76 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="col-12">
+                        <div class="card p-4 bg-white shadow-sm">
+                            <h5 class="fw-bold text-dark mb-3 border-bottom pb-2">
+                                <i class="fas fa-plus-circle text-primary me-2"></i> Tambah Program Kerja
+                            </h5>
+                            <form action="/lembaga-admin/proker/tambah" method="POST">
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold small">Nama Program Kerja</label>
+                                    <input type="text" class="form-control" name="nama_program" placeholder="Contoh: Pelatihan Jaringan LAN" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold small">Bidang Penanggung Jawab</label>
+                                    <select class="form-select" name="bidangId" required>
+                                        <option value="">-- Pilih Bidang (<%= pengaturan.tahun_aktif %>) --</option>
+                                        <% if (lembagaData && lembagaData.Bidangs) { %>
+                                            <% lembagaData.Bidangs.forEach(b => { %>
+                                                <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                                            <% }) %>
+                                        <% } %>
+                                    </select>
+                                </div>
+
+                                <!-- Jenis Kegiatan / Anggaran (Reguler vs Insidentil) -->
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold small text-primary">Jenis Kegiatan / Anggaran <span class="text-danger">*</span></label>
+                                    <select class="form-select border-primary shadow-sm" name="jenis" required>
+                                        <option value="Reguler" selected>🟢 Reguler (Sesuai RAB / Program Utama)</option>
+                                        <option value="Insidentil">🟠 Insidentil (Di Luar RAB / Tambahan / Darurat)</option>
+                                    </select>
+                                    <div class="form-text small text-muted">Pilih Insidentil jika kegiatan berada di luar Rencana Anggaran Biaya utama.</div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold small">Bulan Pelaksanaan (Centang Bulan)</label>
+                                    <div class="row g-2 bg-light p-3 rounded border">
+                                        <% for(let i = 1; i <= 12; i++) { %>
+                                            <div class="col-3 text-center">
+                                                <div class="form-check d-inline-block">
+                                                    <input class="form-check-input" type="checkbox" name="bulan" value="<%= i %>" id="bulan<%= i %>">
+                                                    <label class="form-check-label small fw-bold d-block" for="bulan<%= i %>">Bln <%= i %></label>
+                                                </div>
+                                            </div>
+                                        <% } %>
+                                    </div>
+                                    <div class="form-text small">Centang bulan-bulan pelaksanaan kegiatan.</div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold small">Status Program</label>
+                                    <select class="form-select" name="status">
+                                        <option value="Direncanakan">Direncanakan</option>
+                                        <option value="Sedang Berjalan">Sedang Berjalan</option>
+                                        <option value="Selesai">Selesai</option>
+                                    </select>
+                                </div>
+                                <div class="mb-4">
+                                    <label class="form-label fw-bold small">Deskripsi / Sasaran</label>
+                                    <textarea class="form-control" name="deskripsi" rows="3" placeholder="Uraian singkat tujuan proker..."></textarea>
+                </div>
+
+                                <button type="submit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm">
+                                    <i class="fas fa-save me-1"></i> Simpan Program Kerja
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Tabel Daftar Proker (Kolom Kanan) -->
+
+    </div>
                 </div>
 
             </div>
