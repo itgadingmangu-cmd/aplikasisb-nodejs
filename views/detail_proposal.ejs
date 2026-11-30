@@ -149,6 +149,7 @@
 
                     // ATURAN KETAT: Jika bukan pimpinan, kotak centang TTD dikunci total agar tidak bisa diubah pengaju
                     const lockCheckboxAttr = (!isPimpinan) ? 'disabled' : '';
+                    const isAdminOnly = ['admin_lembaga', 'admin', 'superadmin', 'super_admin'].includes(_roleVal);
                 %>
 
                 <!-- FORM UTAMA -->
@@ -444,6 +445,25 @@
                         </div>
                     </div>
                 </form>
+                <% if (isAdminOnly && typeof proposal !== 'undefined' && proposal && proposal.id) { %>
+                    <div class="row justify-content-end mt-3">
+                        <div class="col-lg-4">
+                            <div class="card p-3 bg-white border border-danger">
+                                <h6 class="fw-bold text-danger small mb-2">
+                                    <i class="fas fa-user-shield me-1"></i> Aksi Admin Lembaga
+                                </h6>
+                                <p class="text-muted small mb-2">
+                                    Hapus data pengajuan ini jika merupakan data uji coba atau salah input.
+                                </p>
+                                <form action="/lembaga-admin/proker/proposal/delete/<%= proposal.id %>" method="POST" onsubmit="return confirm('Yakin ingin menghapus pengajuan ini secara permanen?');">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100 fw-bold">
+                                        <i class="fas fa-trash-alt me-1"></i> Hapus Pengajuan
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                <% } %>
             </div>
         </div>
     </div>

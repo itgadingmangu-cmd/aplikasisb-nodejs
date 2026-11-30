@@ -2538,6 +2538,37 @@ router.post('/proker/proposal/lpj/review/:id', isLoggedIn, realisasiLpjControlle
 
 // --- RUTE APPROVAL & PENCAIRAN ---
 router.post('/proker/proposal/ajukan/:id', isLoggedIn, prokerController.ajukanProposal);
+router.post('/proker/proposal/delete/:id', isLoggedIn, async (req, res) => {
+    try {
+        const proposalId = parsePositiveInt(req.params.id);
+        const user = await hydrateUserSession(req);
+        const lembagaId = getActiveLembagaId(user);
+        const roleNorm = String((user && user.role) || '').trim().toLowerCase();
+        const isAdminOnly = ['admin_lembaga', 'admin', 'superadmin', 'super_admin'].includes(roleNorm);
+
+        if (!proposalId || !lembagaId) {
+            return res.redirect('/lembaga-admin/proposal');
+        }
+        if (!isAdminOnly) {
+            req.session.error_msg = 'Hanya Admin Lembaga yang berwenang menghapus pengajuan.';
+            return res.redirect('/lembaga-admin/proposal');
+        }
+
+        const proposal = await Proposal.findOne({ where: { id: proposalId, lembagaId } });
+        if (!proposal) {
+            req.session.error_msg = 'Data pengajuan tidak ditemukan.';
+            return res.redirect('/lembaga-admin/proposal');
+        }
+
+        await proposal.destroy();
+        req.session.success_msg = 'Pengajuan berhasil dihapus oleh Admin Lembaga.';
+        return res.redirect('/lembaga-admin/proposal');
+    } catch (err) {
+        console.error('Gagal menghapus pengajuan oleh admin:', err);
+        req.session.error_msg = 'Terjadi kesalahan saat menghapus pengajuan.';
+        return res.redirect('/lembaga-admin/proposal');
+    }
+});
 router.post('/proker/proposal/review/:id', isLoggedIn, prokerController.reviewApprovalKetua);
 router.post('/proker/proposal/pencairan/:id', isLoggedIn, prokerController.prosesPencairanBendahara);
 router.get('/proker/bidang/:bidangId/print', isLoggedIn, prokerController.cetakPerBidang);
