@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title || 'Setting Inisial - Setoran Daerah' %></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+  <div class="d-flex">
+    <%- include('partials/sidebar') %>
+
+    <div class="flex-grow-1 p-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+          <h3 class="mb-1"><i class="fas fa-id-badge text-primary me-2"></i>Setoran Daerah — Setting Inisial</h3>
+          <p class="text-muted mb-0">Atur inisial kwitansi (<code>001-INISIAL-MMYYYY</code>) tanpa perlu input transaksi pemasukan.</p>
+        </div>
+        <a href="/lembaga-admin/setoran-daerah/input" class="btn btn-outline-primary">
+          <i class="fas fa-plus-circle me-1"></i> Ke Form Input Setoran
+        </a>
+      </div>
+
+      <% if (typeof success_msg !== 'undefined' && success_msg) { %>
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+          <i class="fas fa-check-circle me-1"></i> <%= success_msg %>
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      <% } %>
+      <% if (typeof error_msg !== 'undefined' && error_msg) { %>
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+          <i class="fas fa-exclamation-triangle me-1"></i> <%= error_msg %>
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      <% } %>
+
+      <div class="row g-4">
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+              <h5 class="mb-0"><i class="fas fa-building text-primary me-2"></i>Inisial Default Lembaga</h5>
+            </div>
+            <div class="card-body">
+              <form action="/lembaga-admin/setoran-daerah/inisial" method="POST">
+                <input type="hidden" name="mode" value="lembaga">
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Kode Inisial Default (Maks. 10 Karakter)</label>
+                  <input type="text" name="inisial_lembaga" class="form-control text-uppercase" value="<%= inisialLembaga %>" maxlength="10" required>
+                  <div class="form-text">Contoh: <code>MPT</code> atau <code>BDH</code>. Dipakai jika akun belum memiliki inisial khusus.</div>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                  <i class="fas fa-save me-1"></i> Simpan Inisial Default
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+              <h5 class="mb-0"><i class="fas fa-user-tag text-success me-2"></i>Inisial Khusus per Akun / Bendahara</h5>
+            </div>
+            <div class="card-body">
+              <form action="/lembaga-admin/setoran-daerah/inisial" method="POST">
+                <input type="hidden" name="mode" value="user">
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Pilih Akun Pengguna</label>
+                  <select name="target_user_id" class="form-select" required>
+                    <option value="">-- Pilih Akun --</option>
+                    <% (daftarUser || []).forEach(function(u) { %>
+                      <option value="<%= u.id %>"><%= u.nama_lengkap %> (<%= u.username %>) - <%= u.jabatan || u.role %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Inisial Khusus Akun (Kosongkan untuk Reset ke Otomatis)</label>
+                  <input type="text" name="inisial_user" class="form-control text-uppercase" maxlength="10" placeholder="Contoh: MPT">
+                </div>
+                <button type="submit" class="btn btn-success">
+                  <i class="fas fa-save me-1"></i> Simpan Inisial Akun
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm mt-4">
+        <div class="card-header bg-white py-3">
+          <h5 class="mb-0"><i class="fas fa-user-tie text-dark me-2"></i>Nama Pembina per Daerah (Untuk Lembar Cetak Rekapitulasi)</h5>
+        </div>
+        <div class="card-body">
+          <form action="/lembaga-admin/setoran-daerah/inisial" method="POST">
+            <input type="hidden" name="mode" value="pembina">
+            <div class="row g-3">
+              <% (typeof wilayahList !== 'undefined' ? wilayahList : ['Jombang Kota','Jombang Barat','Jombang Timur','Jombang Utara','Jombang Selatan','Muhajir Gadingmangu']).forEach(function(w) { %>
+                <div class="col-md-4">
+                  <label class="form-label fw-semibold">Pembina <%= w %></label>
+                  <input type="text" name="pembina_wilayah[<%= w %>]" class="form-control" value="<%= (typeof pembinaWilayahMap !== 'undefined' && pembinaWilayahMap[w]) ? pembinaWilayahMap[w] : '' %>" placeholder="Nama Pembina <%= w %>">
+                </div>
+              <% }); %>
+            </div>
+            <div class="mt-3">
+              <button type="submit" class="btn btn-dark">
+                <i class="fas fa-save me-1"></i> Simpan Nama Pembina Daerah
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm mt-4">
+        <div class="card-header bg-white py-3">
+          <h6 class="mb-0"><i class="fas fa-users me-2"></i>Daftar Akun & Inisial Aktif</h6>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Nama Lengkap</th>
+                  <th>Username</th>
+                  <th>Jabatan / Role</th>
+                  <th>Inisial Tersimpan</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% (daftarUser || []).forEach(function(u) { %>
+                  <tr>
+                    <td class="fw-semibold"><%= u.nama_lengkap %></td>
+                    <td><code><%= u.username %></code></td>
+                    <td><%= u.jabatan || u.role %></td>
+                    <td>
+                      <% if (mapUserInisial && mapUserInisial[u.id]) { %>
+                        <span class="badge bg-primary"><%= mapUserInisial[u.id] %></span>
+                      <% } else { %>
+                        <span class="badge bg-secondary">Default (<%= inisialLembaga %>)</span>
+                      <% } %>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

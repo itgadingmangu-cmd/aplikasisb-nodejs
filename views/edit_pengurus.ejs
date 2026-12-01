@@ -66,6 +66,9 @@
                                     <select class="form-select" name="role" required>
                                         <option value="admin_lembaga" <%= targetUser.role === 'admin_lembaga' ? 'selected' : '' %>>Admin Lembaga (Akses Penuh / Bendahara)</option>
                                         <option value="pengurus_bidang" <%= targetUser.role === 'pengurus_bidang' ? 'selected' : '' %>>Pengurus Bidang (Akses Pengaju / Bidang)</option>
+                                        <% if ((lembagaData && String(lembagaData.nama_organisasi || lembagaData.nama || '').toLowerCase().includes('ldii')) || targetUser.role === 'wakil_bendahara') { %>
+                                            <option value="wakil_bendahara" <%= targetUser.role === 'wakil_bendahara' ? 'selected' : '' %>>Wakil Bendahara (Setoran Daerah LDII)</option>
+                                        <% } %>
                                     </select>
                                 </div>
                                 <div class="mb-4">

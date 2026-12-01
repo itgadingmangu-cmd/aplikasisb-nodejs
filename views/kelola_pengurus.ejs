@@ -155,6 +155,9 @@
                                         <select class="form-select" name="role" required>
                                             <option value="admin_lembaga">Admin Lembaga (Akses Penuh / Bendahara)</option>
                                             <option value="pengurus_bidang">Pengurus Bidang (Akses Pengaju / Bidang)</option>
+                                            <% if (lembagaData && String(lembagaData.nama_organisasi || lembagaData.nama || '').toLowerCase().includes('ldii')) { %>
+                                                <option value="wakil_bendahara">Wakil Bendahara (Setoran Daerah LDII)</option>
+                                            <% } %>
                                         </select>
                                     </div>
                                     <div class="col-md-4">

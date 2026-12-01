@@ -613,11 +613,16 @@ app.post('/lembaga/tambah', isAuthenticated, isSuperAdmin, upload.single('logo')
         }
 
         const logo = req.file ? req.file.filename : null;
+        const rawBatas = req.body.batas_anggaran_proposal;
+        const parsedBatas = Number(String(rawBatas ?? '').replace(/[^\d]/g, ''));
+        const batasAnggaran = Number.isFinite(parsedBatas) && parsedBatas > 0 ? parsedBatas : 2000000;
+
         await Lembaga.create({
             nama_organisasi: nama_organisasi.trim(),
             nama_ketua: nama_ketua ? nama_ketua.trim() : null,
             nomor_hp: nomor_hp ? nomor_hp.trim() : null,
             alamat: alamat ? alamat.trim() : null,
+            batas_anggaran_proposal: batasAnggaran,
             logo
         });
 
@@ -625,7 +630,10 @@ app.post('/lembaga/tambah', isAuthenticated, isSuperAdmin, upload.single('logo')
         req.session.success_msg = 'Lembaga berhasil ditambahkan!';
         return res.redirect('/');
     } catch (err) {
-        req.session.error_msg = 'Gagal menambah lembaga: ' + err.message;
+        const detailErr = Array.isArray(err.errors) && err.errors.length
+            ? err.errors.map(e => e.message).join(', ')
+            : ((err.parent && err.parent.detail) || err.message);
+        req.session.error_msg = 'Gagal menambah lembaga: ' + detailErr;
         return res.redirect('/');
     }
 });

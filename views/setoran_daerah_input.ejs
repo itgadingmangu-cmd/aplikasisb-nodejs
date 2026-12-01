@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title || 'Input Setoran & Kwitansi - Setoran Daerah' %></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+  <div class="d-flex">
+    <%- include('partials/sidebar') %>
+
+    <div class="flex-grow-1 p-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+          <h3 class="mb-1"><i class="fas fa-receipt text-primary me-2"></i>Setoran Daerah — Input Setoran & Kwitansi</h3>
+          <p class="text-muted mb-0">Pencatatan setoran dari 6 daerah dengan nomor kwitansi otomatis (reset setiap pergantian bulan).</p>
+        </div>
+        <a href="/lembaga-admin/setoran-daerah/rekap?bulan=<%= bulanDefault %>&tahun=<%= tahunDefault %>" class="btn btn-outline-primary">
+          <i class="fas fa-book me-1"></i> Rekap & Buku Setoran
+        </a>
+      </div>
+
+      <% if (typeof success_msg !== 'undefined' && success_msg) { %>
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+          <i class="fas fa-check-circle me-1"></i> <%= success_msg %>
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      <% } %>
+      <% if (typeof error_msg !== 'undefined' && error_msg) { %>
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+          <i class="fas fa-exclamation-triangle me-1"></i> <%= error_msg %>
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      <% } %>
+
+      <div class="row g-4">
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+              <h5 class="mb-0"><i class="fas fa-plus-circle text-success me-2"></i>Form Input Setoran Daerah</h5>
+            </div>
+            <div class="card-body">
+              <form action="/lembaga-admin/setoran-daerah/input" method="POST">
+                <div class="alert alert-info py-2 px-3 mb-3 small">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <span><strong>Perkiraan Nomor Kwitansi Berikutnya:</strong></span>
+                    <span class="badge bg-primary fs-6" id="previewKwitansi"><%= previewNomor %></span>
+                  </div>
+                  <div class="text-muted mt-1">
+                    Inisial Bendahara Otomatis: <strong id="labelInisial"><%= inisialOtomatis %></strong> (nomor urut reset tiap bulan)
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Daerah (6 Daerah) <span class="text-danger">*</span></label>
+                  <select name="wilayah" class="form-select" required>
+                    <option value="">-- Pilih Daerah --</option>
+                    <% (wilayahList || []).forEach(function(w) { %>
+                      <option value="<%= w %>"><%= w %></option>
+                    <% }); %>
+                  </select>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Nama Penyetor <span class="text-danger">*</span></label>
+                  <input type="text" name="nama_penyetor" class="form-control" placeholder="Contoh: H. Ahmad / Perwakilan Daerah" required>
+                </div>
+
+                <div class="row g-3 mb-3">
+                  <div class="col-md-6">
+                    <label class="form-label fw-semibold">Bulan Setoran <span class="text-danger">*</span></label>
+                    <select name="bulan" id="inputBulan" class="form-select" required>
+                      <% const namaBulan = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']; %>
+                      <% for (let b = 1; b <= 12; b++) { %>
+                        <option value="<%= b %>" <%= Number(bulanDefault) === b ? 'selected' : '' %>><%= String(b).padStart(2, '0') %> - <%= namaBulan[b - 1] %></option>
+                      <% } %>
+                    </select>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label fw-semibold">Tahun <span class="text-danger">*</span></label>
+                    <input type="number" name="tahun" id="inputTahun" class="form-control" value="<%= tahunDefault %>" min="2020" max="2100" required>
+                  </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                  <div class="col-md-6">
+                    <label class="form-label fw-semibold">Tanggal Terima <span class="text-danger">*</span></label>
+                    <input type="date" name="tanggal_terima" class="form-control" value="<%= typeof tanggalDefault !== 'undefined' ? tanggalDefault : new Date().toISOString().slice(0, 10) %>" required>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label fw-semibold">Jumlah / Nominal (Rp) <span class="text-danger">*</span></label>
+                    <input type="text" name="nominal" class="form-control" placeholder="Contoh: 2500000 atau 2.500.000" required>
+                  </div>
+                </div>
+
+                <% if (isAdminSetoran) { %>
+                  <div class="mb-3">
+                    <label class="form-label fw-semibold">Override No. Urut (Opsional - Admin LDII)</label>
+                    <input type="number" name="nomor_urut_custom" id="inputUrutCustom" class="form-control" min="1" placeholder="Otomatis berikutnya">
+                  </div>
+                <% } %>
+
+                <div class="mb-3">
+                  <label class="form-label fw-semibold">Keterangan (Opsional)</label>
+                  <textarea name="keterangan" rows="2" class="form-control" placeholder="Catatan setoran bulanan / rincian singkat"></textarea>
+                </div>
+
+                <div class="d-grid">
+                  <button type="submit" class="btn btn-primary btn-lg">
+                    <i class="fas fa-save me-1"></i> Simpan Setoran & Terbitkan Kwitansi
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+              <h5 class="mb-0"><i class="fas fa-history text-secondary me-2"></i>10 Setoran Terbaru (Semua Periode)</h5>
+            </div>
+            <div class="card-body p-0">
+              <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>No</th>
+                      <th>Nama</th>
+                      <th>Kwitansi</th>
+                      <th>Daerah</th>
+                      <th class="text-end">Jumlah</th>
+                      <th class="text-center">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <% if (!recentSetoran || recentSetoran.length === 0) { %>
+                      <tr>
+                        <td colspan="6" class="text-center text-muted py-4">Belum ada setoran pada periode ini.</td>
+                      </tr>
+                    <% } else { %>
+                      <% recentSetoran.forEach(function(row, idx) { %>
+                        <tr class="<%= row.status === 'Void' ? 'table-secondary text-muted' : '' %>">
+                          <td><%= idx + 1 %></td>
+                          <td>
+                            <%= row.nama_penyetor %>
+                            <% if (row.status === 'Void') { %>
+                              <span class="badge bg-danger ms-1">Void</span>
+                            <% } %>
+                          </td>
+                          <td><code><%= row.nomor_kwitansi %></code></td>
+                          <td>
+                            <div><%= row.wilayah %></div>
+                            <small class="text-muted"><%= String(row.bulan).padStart(2, '0') %>/<%= row.tahun %></small>
+                          </td>
+                          <td class="text-end fw-semibold">Rp <%= Number(row.nominal || 0).toLocaleString('id-ID') %></td>
+                          <td class="text-center">
+                            <a href="/lembaga-admin/setoran-daerah/kwitansi/<%= row.id %>" target="_blank" class="btn btn-sm btn-outline-dark" title="Cetak Kwitansi">
+                              <i class="fas fa-print"></i>
+                            </a>
+                          </td>
+                        </tr>
+                      <% }); %>
+                    <% } %>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    (function() {
+      const elBulan = document.getElementById('inputBulan');
+      const elTahun = document.getElementById('inputTahun');
+      const elInisial = document.getElementById('inputInisial');
+      const elUrutCustom = document.getElementById('inputUrutCustom');
+      const elPreview = document.getElementById('previewKwitansi');
+      const elLabelInisial = document.getElementById('labelInisial');
+
+      function updatePreview() {
+        if (!elPreview) return;
+        const currentText = elPreview.textContent || '001-BDH-012026';
+        const parts = currentText.split('-');
+        const customVal = elUrutCustom && parseInt(elUrutCustom.value, 10) > 0 ? String(parseInt(elUrutCustom.value, 10)).padStart(3, '0') : null;
+        const noUrut = customVal || parts[0] || '001';
+        const rawInisial = elLabelInisial ? elLabelInisial.textContent : 'BDH';
+        const inisial = (rawInisial || 'BDH').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'BDH';
+        const bulan = String(Number(elBulan ? elBulan.value : 1)).padStart(2, '0');
+        const tahun = String(elTahun ? elTahun.value : new Date().getFullYear());
+        elPreview.textContent = `${noUrut}-${inisial}-${bulan}${tahun}`;
+        if (elLabelInisial) elLabelInisial.textContent = inisial;
+      }
+
+      if (elBulan) elBulan.addEventListener('change', updatePreview);
+      if (elTahun) elTahun.addEventListener('input', updatePreview);
+      if (elInisial) elInisial.addEventListener('input', updatePreview);
+      if (elUrutCustom) elUrutCustom.addEventListener('input', updatePreview);
+    })();
+  </script>
+</body>
+</html>
