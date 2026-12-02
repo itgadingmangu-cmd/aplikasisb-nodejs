@@ -449,19 +449,7 @@ router.get('/profile', isLoggedIn, async (req, res) => {
             return res.redirect('/lembaga-admin');
         }
 
-        const porsiDataRekap = await resolvePemorsianTahunData(lembagaId, tahunFilter);
-    const ringkasanPemorsian = ringkasanWilayah.map(rw => {
-      const persen = Number((porsiDataRekap.persenMap && porsiDataRekap.persenMap[rw.wilayah]) || 0);
-      const jatahWilayah = Number((porsiDataRekap.nominalMap && porsiDataRekap.nominalMap[rw.wilayah]) || 0);
-      return {
-        ...rw,
-        persen,
-        jatahWilayah
-      };
-    });
-    const totalJatahRekap = ringkasanPemorsian.reduce((acc, r) => acc + Number(r.jatahWilayah || 0), 0);
-
-    const { success_msg, error_msg } = popFlashMessages(req);
+        const { success_msg, error_msg } = popFlashMessages(req);
 
         return res.render('profile', {
             title: 'Profil & Tanda Tangan Saya',
@@ -480,7 +468,7 @@ router.get('/profile', isLoggedIn, async (req, res) => {
 });
 
 router.post('/profile/update-ttd', isLoggedIn, (req, res, next) => {
-    upload.single()(req, res, (err) => {
+    upload.single('ttd')(req, res, (err) => {
         if (err) {
             req.session.error_msg = err.code === 'LIMIT_FILE_SIZE'
                 ? 'Ukuran file tanda tangan melebihi batas maksimal 512 KB!'
