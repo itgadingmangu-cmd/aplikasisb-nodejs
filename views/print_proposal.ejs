@@ -223,31 +223,35 @@
             <div class="row text-center">
                 <!-- 1. Kolom Pengaju / Bidang -->
                 <% if (showPengaju) { %>
-                    <div class="col-6 mb-4">
-                        <p class="mb-1">Diajukan Oleh,</p>
-                        <p class="fw-bold mb-2">
-                            <% if (proposal.User && proposal.User.jabatan && proposal.User.jabatan.trim() !== '') { %>
-                                <%= proposal.User.jabatan %>
-                            <% } else if (proker && proker.Bidang && proker.Bidang.nama_bidang) { %>
-                                <%= proker.Bidang.nama_bidang %>
-                            <% } else { %>
-                                Pengaju
-                            <% } %>
-                        </p>
-                        
-                        <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 6px auto; display: flex; align-items: flex-end; justify-content: center;">
-                            <% 
-                                // Prioritaskan mengambil TTD dari user pembuat proposal (proposal.User.ttd), fallback ke lembaga.ttd_pengaju
-                                let ttdPengajuProposal = (proposal.User && proposal.User.ttd) ? proposal.User.ttd : lembaga.ttd_pengaju;
-                            %>
-                            <% if (showTtdPengajuImg && ttdPengajuProposal) { %>
-                                <div style="position: relative; z-index: 1; margin-bottom: 18px;">
-                                    <img src="/uploads/logo/<%= ttdPengajuProposal %>" alt="TTD Pengaju" style="max-height: 84px; width: auto; object-fit: contain;">
-                                </div>
-                            <% } %>
+                    <div class="col-6 mb-4 d-flex flex-column justify-content-between">
+                        <div>
+                            <p class="mb-1">Diajukan Oleh,</p>
+                            <p class="fw-bold mb-2">
+                                <% if (proposal.User && proposal.User.jabatan && proposal.User.jabatan.trim() !== '') { %>
+                                    <%= proposal.User.jabatan %>
+                                <% } else if (proker && proker.Bidang && proker.Bidang.nama_bidang) { %>
+                                    <%= proker.Bidang.nama_bidang %>
+                                <% } else { %>
+                                    Pengaju
+                                <% } %>
+                            </p>
                         </div>
+                        
+                        <div>
+                            <div style="position: relative; height: 112px; width: 280px; margin: 0 auto 8px auto; display: flex; align-items: flex-end; justify-content: center;">
+                                <% 
+                                    // Prioritaskan mengambil TTD dari user pembuat proposal (proposal.User.ttd), fallback ke lembaga.ttd_pengaju
+                                    let ttdPengajuProposal = (proposal.User && proposal.User.ttd) ? proposal.User.ttd : lembaga.ttd_pengaju;
+                                %>
+                                <% if (showTtdPengajuImg && ttdPengajuProposal) { %>
+                                    <div style="position: relative; z-index: 1; margin-bottom: 18px;">
+                                        <img src="/uploads/logo/<%= ttdPengajuProposal %>" alt="TTD Pengaju" style="max-height: 84px; width: auto; object-fit: contain;">
+                                    </div>
+                                <% } %>
+                            </div>
 
-                        <p class="fw-bold mb-0 text-decoration-underline"><%= (proposal.User && proposal.User.nama_lengkap) ? proposal.User.nama_lengkap : ((typeof userSession !== 'undefined' && userSession.nama_lengkap) ? userSession.nama_lengkap : '-') %></p>
+                            <p class="fw-bold mb-0 text-decoration-underline"><%= (proposal.User && proposal.User.nama_lengkap) ? proposal.User.nama_lengkap : ((typeof userSession !== 'undefined' && userSession.nama_lengkap) ? userSession.nama_lengkap : '-') %></p>
+                        </div>
                     </div>
                 <% } else { %>
                     <div class="col-6 mb-4"></div>
@@ -255,25 +259,29 @@
 
                 <!-- 2. Kolom Ketua Lembaga & Stempel -->
                 <% if (showKetua) { %>
-                    <div class="col-6 mb-4 position-relative">
-                        <p class="mb-1">Mengetahui,</p>
-                        <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
-                        
-                        <div class="mb-2" style="position: relative; height: 138px; width: 280px; margin: 0 auto 8px auto; display: flex; align-items: flex-end; justify-content: center;">
-                            <% if (showStempel && lembaga.stempel) { %>
-                                <div style="position: absolute; top: 2px; left: 3px; opacity: 0.88; pointer-events: none; z-index: 3;">
-                                    <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="height: 130px; width: auto; object-fit: contain;">
-                                </div>
-                            <% } %>
-
-                            <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
-                                <div style="position: relative; z-index: 1; margin-bottom: 18px;">
-                                    <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 84px; width: auto; object-fit: contain;">
-                                </div>
-                            <% } %>
+                    <div class="col-6 mb-4 position-relative d-flex flex-column justify-content-between">
+                        <div>
+                            <p class="mb-1">Mengetahui,</p>
+                            <p class="fw-bold mb-2">Ketua <%= toTitleCase(lembaga.nama_organisasi) %></p>
                         </div>
+                        
+                        <div>
+                            <div style="position: relative; height: 112px; width: 280px; margin: 0 auto 8px auto; display: flex; align-items: flex-end; justify-content: center;">
+                                <% if (showStempel && lembaga.stempel) { %>
+                                    <div style="position: absolute; top: 2px; left: 3px; opacity: 0.88; pointer-events: none; z-index: 3;">
+                                        <img src="/uploads/logo/<%= lembaga.stempel %>" alt="Stempel Lembaga" style="width: 150px; height: 112px; object-fit: contain; object-position: left center;">
+                                    </div>
+                                <% } %>
 
-                        <p class="fw-bold mb-0 text-decoration-underline"><%= lembaga.nama_ketua || 'Agus Efendy' %></p>
+                                <% if (showTtdKetuaImg && lembaga.ttd_ketua) { %>
+                                    <div style="position: relative; z-index: 1; margin-bottom: 18px;">
+                                        <img src="/uploads/logo/<%= lembaga.ttd_ketua %>" alt="TTD Ketua" style="max-height: 84px; width: auto; object-fit: contain;">
+                                    </div>
+                                <% } %>
+                            </div>
+
+                            <p class="fw-bold mb-0 text-decoration-underline"><%= lembaga.nama_ketua || 'Agus Efendy' %></p>
+                        </div>
                     </div>
                 <% } else { %>
                     <div class="col-6 mb-4"></div>
