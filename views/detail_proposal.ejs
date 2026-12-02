@@ -116,10 +116,12 @@
                     const _jbtVal = String((typeof userSession !== "undefined" && userSession && userSession.jabatan) || "").trim().toLowerCase();
                     const _bdgVal = String((typeof userSession !== "undefined" && userSession && userSession.nama_bidang) || "").trim().toLowerCase();
 
+                    const _usrVal = String((typeof userSession !== "undefined" && userSession && userSession.username) || "").trim().toLowerCase();
                     const isWakilBendahara = (
                         _roleVal === "wakil_bendahara" ||
                         _jbtVal.includes("wakil") ||
-                        _bdgVal.includes("wakil")
+                        _bdgVal.includes("wakil") ||
+                        _usrVal.includes("wakil")
                     );
 
                     const isBendahara = (

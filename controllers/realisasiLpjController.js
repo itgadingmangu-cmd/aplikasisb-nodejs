@@ -69,7 +69,8 @@ function resolveUserContext(req) {
     const lembagaId = parsePositiveId(user.activeLembagaId || user.lembagaId || sess.activeLembagaId || sess.lembagaId);
 
     const isPengurusBidang = role === 'pengurus_bidang' || role === 'bidang';
-    const isWakil = jabatan.includes('wakil') || namaBidang.includes('wakil');
+    const username = String(user.username || sess.username || '').trim().toLowerCase();
+    const isWakil = role === 'wakil_bendahara' || jabatan.includes('wakil') || namaBidang.includes('wakil') || username.includes('wakil');
 
     const isKetua = !isPengurusBidang && (
         role === 'ketua'

@@ -159,9 +159,11 @@ function isWakilBendaharaUser(user) {
     const role = String(user.role || '').trim().toLowerCase();
     const jabatan = String(user.jabatan || '').trim().toLowerCase();
     const bidang = String(user.nama_bidang || '').trim().toLowerCase();
+    const username = String(user.username || '').trim().toLowerCase();
     if (role === 'wakil_bendahara') return true;
     return (jabatan.includes('wakil') && jabatan.includes('bendahara'))
-        || (bidang.includes('wakil') && bidang.includes('bendahara'));
+        || (bidang.includes('wakil') && bidang.includes('bendahara'))
+        || (username.includes('wakil') && (username.includes('bendahara') || username.includes('ben')));
 }
 
 function isBendaharaUtamaUser(user) {
@@ -1323,12 +1325,17 @@ router.post('/pengurus/tambah', isLoggedIn, isAdminLembaga, async (req, res) => 
         }
 
         const hashedPassword = bcrypt.hashSync(password.trim(), 10);
+        const lembagaAktifObj = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi', 'nama'] });
+        let safeRole = role || 'pengurus_bidang';
+        if (safeRole === 'wakil_bendahara' && !isLembagaLdii(lembagaAktifObj)) {
+            safeRole = 'pengurus_bidang';
+        }
 
         await User.create({
             nama_lengkap: nama_lengkap.trim(),
             username: cleanUsername,
             password: hashedPassword,
-            role: role || 'pengurus_bidang',
+            role: safeRole,
             jabatan: jabatan ? jabatan.trim() : null,
             id_bidang: validBidangId,
             lembagaId
@@ -1429,8 +1436,14 @@ router.post('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =
             }
         }
 
+        const lembagaAktifEdit = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi', 'nama'] });
+        let safeEditRole = role || targetUser.role;
+        if (safeEditRole === 'wakil_bendahara' && !isLembagaLdii(lembagaAktifEdit)) {
+            safeEditRole = 'pengurus_bidang';
+        }
+
         targetUser.nama_lengkap = nama_lengkap && nama_lengkap.trim() !== '' ? nama_lengkap.trim() : targetUser.nama_lengkap;
-        targetUser.role = role || targetUser.role;
+        targetUser.role = safeEditRole;
         targetUser.jabatan = jabatan ? jabatan.trim() : targetUser.jabatan;
         targetUser.id_bidang = validBidangId;
 

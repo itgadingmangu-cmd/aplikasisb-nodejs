@@ -128,7 +128,7 @@
                 </div>
             </li>
 
-            <% const _namaLembagaSb = String((typeof activeLembaga !== 'undefined' && activeLembaga && (activeLembaga.nama_organisasi || activeLembaga.nama)) || '').toLowerCase(); %>
+            <% const _namaLembagaSb = String(_lembagaNama || (typeof activeLembaga !== 'undefined' && activeLembaga && (activeLembaga.nama_organisasi || activeLembaga.nama)) || '').toLowerCase(); %>
             <% const _isLdiiSb = _namaLembagaSb.includes('ldii'); %>
             <% const _roleSb = String((typeof userSession !== 'undefined' && userSession && userSession.role) || '').trim().toLowerCase(); %>
             <% const _jabSb = String((typeof userSession !== 'undefined' && userSession && userSession.jabatan) || '').trim().toLowerCase(); %>

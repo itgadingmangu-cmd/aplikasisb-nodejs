@@ -223,11 +223,18 @@ const prokerController = {
         try {
             const user = req.session.user;
             const jabatanUser = String((user && user.jabatan) || '').trim().toLowerCase();
+            const bidangUser = String((user && user.nama_bidang) || '').trim().toLowerCase();
+            const usernameUser = String((user && user.username) || '').trim().toLowerCase();
             const roleUser = String((user && user.role) || '').trim().toLowerCase();
+            const isWakilUser =
+                roleUser === 'wakil_bendahara' ||
+                jabatanUser.includes('wakil') ||
+                bidangUser.includes('wakil') ||
+                usernameUser.includes('wakil');
             const isBendaharaUtama =
                 Boolean(user) &&
-                jabatanUser !== 'wakil bendahara' &&
-                (roleUser === 'bendahara_utama' || jabatanUser === 'bendahara' || jabatanUser === 'bendahara utama');
+                !isWakilUser &&
+                (roleUser === 'bendahara_utama' || jabatanUser === 'bendahara' || jabatanUser === 'bendahara utama' || bidangUser === 'bendahara');
 
             if (!isBendaharaUtama) {
                 req.session.error_msg = 'Akses ditolak! Hanya Bendahara Utama yang berhak memproses eksekusi pencairan.';
