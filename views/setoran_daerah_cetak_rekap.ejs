@@ -201,6 +201,12 @@
           </tbody>
         </table>
 
+        <% if (typeof porsiDataCetak !== 'undefined' && porsiDataCetak && Number(porsiDataCetak.saldoTahunLalu || 0) > 0) { %>
+          <div style="font-size: 12px; color: #374151; margin-top: -8px; margin-bottom: 12px;">
+            * Total Pemorsian Tahun <%= tahunFilter %> (<strong>Rp <%= Number(porsiDataCetak.totalPemorsian || totalJatahCetak || 0).toLocaleString('id-ID') %></strong>) sudah memperhitungkan <strong>Saldo Tahun Lalu sebesar Rp <%= Number(porsiDataCetak.saldoTahunLalu || 0).toLocaleString('id-ID') %></strong>.
+          </div>
+        <% } %>
+
         <div class="section-title">B. Rincian Kwitansi Setoran</div>
         <table>
           <thead>

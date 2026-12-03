@@ -3477,27 +3477,34 @@ async function resolvePemorsianTahunData(lembagaId, tahun) {
   const nominalMap = {};
   wilayahList.forEach(w => { nominalMap[w] = 0; });
   let totalPemorsian = 0;
+  let saldoTahunLalu = 0;
   let modePemorsian = 'manual';
 
   try {
     const ModelInisial = typeof getSetoranInisialModel === 'function' ? getSetoranInisialModel() : null;
     if (!ModelInisial || !setoranSequelize) {
-      return { totalPemorsian: 0, nominalMap, persenMap: {}, modePemorsian: 'manual' };
+      return { totalPemorsian: 0, saldoTahunLalu: 0, nominalMap, persenMap: {}, modePemorsian: 'manual' };
     }
     await ModelInisial.sync();
 
     const scopeWilayah = `pw_${Number(tahun)}`;
     const scopeTotal = `pt_${Number(tahun)}`;
     const scopeMode = `pmd_${Number(tahun)}`;
+    const scopeSaldoLalu = `psl_${Number(tahun)}`;
 
     const rows = await ModelInisial.findAll({
-      where: { lembagaId: Number(lembagaId), scope_type: [scopeWilayah, scopeTotal, scopeMode, `porsi_${Number(tahun)}`, `porsi_total_${Number(tahun)}`, `porsi_mode_${Number(tahun)}`] },
+      where: { lembagaId: Number(lembagaId), scope_type: [scopeWilayah, scopeTotal, scopeMode, scopeSaldoLalu, `porsi_${Number(tahun)}`, `porsi_total_${Number(tahun)}`, `porsi_mode_${Number(tahun)}`] },
       raw: true
     });
 
     const modeRow = rows.find(r => r.scope_type === scopeMode);
     if (modeRow && modeRow.inisial_nama === 'rab') {
       modePemorsian = 'rab';
+    }
+
+    const saldoRow = rows.find(r => r.scope_type === scopeSaldoLalu);
+    if (saldoRow && saldoRow.inisial_nama) {
+      saldoTahunLalu = Math.max(0, parseNominalRupiah(saldoRow.inisial_nama));
     }
 
     const totalRow = rows.find(r => r.scope_type === scopeTotal);
@@ -3537,7 +3544,7 @@ async function resolvePemorsianTahunData(lembagaId, tahun) {
     persenMap[w] = totalPemorsian > 0 ? Number(((nom / totalPemorsian) * 100).toFixed(2)) : 0;
   });
 
-  return { totalPemorsian, nominalMap, persenMap, modePemorsian };
+  return { totalPemorsian, saldoTahunLalu, nominalMap, persenMap, modePemorsian };
 }
 
 router.get('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req, res) => {
@@ -3548,7 +3555,7 @@ router.get('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req, 
     const tahunDipilih = parseInt(req.query.tahun, 10) || getTahunAktifInt(pengaturan) || now.getFullYear();
     const wilayahList = SetoranDaerah.getWilayahList();
 
-    const { totalPemorsian, nominalMap, persenMap, modePemorsian } = await resolvePemorsianTahunData(lembagaId, tahunDipilih);
+    const { totalPemorsian, saldoTahunLalu, nominalMap, persenMap, modePemorsian } = await resolvePemorsianTahunData(lembagaId, tahunDipilih);
 
     const semuaLembaga = Lembaga
       ? await Lembaga.findAll({ order: [['id', 'ASC']], raw: true })
@@ -3663,6 +3670,7 @@ router.get('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req, 
       daftarLembagaRab,
       jumlahLembagaTerpilih,
       totalRabEmpatLembaga,
+      saldoTahunLalu,
       totalPemorsian,
       totalNominalWilayah,
       daftarPorsi,
@@ -3725,6 +3733,7 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
     };
 
     let totalPemorsian = Math.max(0, parseAngkaAman(req.body.total_pemorsian));
+    const saldoTahunLalu = Math.max(0, parseAngkaAman(req.body.saldo_tahun_lalu));
 
     const ModelInisial = getSetoranInisialModel();
     if (!ModelInisial) {
@@ -3738,6 +3747,24 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
     const scopeMode = `pmd_${tahun}`;
     const scopeLembagaDipilih = `pll_${tahun}`;
     const scopeManualLembaga = `plm_${tahun}`;
+    const scopeSaldoLalu = `psl_${tahun}`;
+
+    const existingSaldo = await ModelInisial.findOne({
+      where: { lembagaId: Number(lembagaId), scope_type: scopeSaldoLalu, inisial: 'SALDO_LALU' }
+    });
+    if (saldoTahunLalu <= 0) {
+      if (existingSaldo) await existingSaldo.destroy();
+    } else if (existingSaldo) {
+      await existingSaldo.update({ inisial_nama: String(saldoTahunLalu) });
+    } else {
+      await ModelInisial.create({
+        lembagaId: Number(lembagaId),
+        scope_type: scopeSaldoLalu,
+        userId: null,
+        inisial: 'SALDO_LALU',
+        inisial_nama: String(saldoTahunLalu)
+      });
+    }
 
     const rawDipilih = Array.isArray(req.body.lembaga_terpilih)
       ? req.body.lembaga_terpilih
@@ -3783,8 +3810,8 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
       }
     }
 
-    if (aksiSimpan === 'simpan_manual_lembaga' && sumManualLembaga > 0) {
-      totalPemorsian = sumManualLembaga;
+    if (aksiSimpan === 'simpan_manual_lembaga' && (sumManualLembaga > 0 || saldoTahunLalu > 0)) {
+      totalPemorsian = sumManualLembaga + saldoTahunLalu;
     }
 
     const nilaiWilayah = {};
@@ -4152,6 +4179,8 @@ router.get('/setoran-daerah/cetak-rekap', ensureSetoranDaerahContext, async (req
       lembaga,
       pengaturan,
       isAdminSetoran: isAdmin,
+      porsiDataCetak,
+      totalJatahCetak,
       wilayahList,
       bulanFilter,
       tahunFilter,

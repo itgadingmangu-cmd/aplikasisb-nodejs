@@ -161,14 +161,39 @@
           </div>
         </div>
 
-        <!-- Total Pemorsian -->
+        <!-- Total Pemorsian + Saldo Tahun Lalu -->
         <div class="card border-0 shadow-sm mb-4">
           <div class="card-body">
-            <div class="row g-3 align-items-center">
+            <div class="row g-3 align-items-start">
               <div class="col-md-6">
-                <label class="form-label fw-bold mb-1">Nominal Total Pemorsian Awal Tahun <%= tahunDipilih %> (Rp)</label>
-                <input type="text" inputmode="numeric" name="total_pemorsian" id="totalPemorsianInput" class="form-control form-control-lg fw-bold" value="<%= Number(totalPemorsian || 0).toLocaleString('id-ID') %>" <%= canEditPorsi ? '' : 'readonly' %>>
-                <div class="form-text">Otomatis terisi saat mode Auto diterapkan atau saat Isi Manual dihitung, atau dapat disesuaikan.</div>
+                <div class="mb-3">
+                  <label class="form-label fw-bold mb-1 text-primary">
+                    <i class="fas fa-wallet me-1"></i> Saldo Tahun Lalu (Rp) <span class="text-muted fw-normal">(Opsional)</span>
+                  </label>
+                  <input type="text" inputmode="numeric" name="saldo_tahun_lalu" id="saldoTahunLaluInput" class="form-control fw-bold border-primary" value="<%= Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0).toLocaleString('id-ID') %>" <%= canEditPorsi ? '' : 'readonly' %>>
+                  <div class="form-text">Jika ada sisa saldo kas tahun lalu, nominal ini otomatis menambah total RAB sebelum dibagi ke 6 daerah.</div>
+                </div>
+
+                <div class="p-2 px-3 rounded border bg-light mb-3 small">
+                  <div class="d-flex justify-content-between">
+                    <span class="text-muted">Total RAB Lembaga Terpilih:</span>
+                    <strong id="rincianRabLabel">Rp <%= Number(totalRabEmpatLembaga || 0).toLocaleString('id-ID') %></strong>
+                  </div>
+                  <div class="d-flex justify-content-between">
+                    <span class="text-muted">Saldo Tahun Lalu (+):</span>
+                    <strong class="text-primary" id="rincianSaldoLaluLabel">Rp <%= Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0).toLocaleString('id-ID') %></strong>
+                  </div>
+                  <div class="d-flex justify-content-between border-top pt-1 mt-1">
+                    <span class="fw-semibold">Total RAB + Saldo Tahun Lalu:</span>
+                    <strong class="text-success" id="rincianGabunganLabel">Rp <%= Number((Number(totalRabEmpatLembaga || 0) + Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0))).toLocaleString('id-ID') %></strong>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="form-label fw-bold mb-1">Nominal Total Pemorsian Awal Tahun <%= tahunDipilih %> (Rp)</label>
+                  <input type="text" inputmode="numeric" name="total_pemorsian" id="totalPemorsianInput" class="form-control form-control-lg fw-bold" value="<%= Number(totalPemorsian || 0).toLocaleString('id-ID') %>" <%= canEditPorsi ? '' : 'readonly' %>>
+                  <div class="form-text">Otomatis terisi dari (Total RAB + Saldo Tahun Lalu), atau dapat disesuaikan manual.</div>
+                </div>
               </div>
               <div class="col-md-6">
                 <div class="p-3 rounded border bg-light" id="boxRingkasanWilayah">
@@ -258,6 +283,10 @@
   <script>
     (function() {
       const totalInput = document.getElementById('totalPemorsianInput');
+      const saldoLaluInput = document.getElementById('saldoTahunLaluInput');
+      const rincianRabLabel = document.getElementById('rincianRabLabel');
+      const rincianSaldoLaluLabel = document.getElementById('rincianSaldoLaluLabel');
+      const rincianGabunganLabel = document.getElementById('rincianGabunganLabel');
       const wilayahInputs = Array.from(document.querySelectorAll('.nominal-wilayah-input'));
       const persenInputs = Array.from(document.querySelectorAll('.persen-wilayah-input'));
       const boxRingkasanWilayah = document.getElementById('boxRingkasanWilayah');
@@ -307,6 +336,20 @@
 
       function isManualMode() {
         return Boolean(modeManualRadio && modeManualRadio.checked);
+      }
+
+      function getSaldoTahunLalu() {
+        return saldoLaluInput ? parseAngka(saldoLaluInput.value) : 0;
+      }
+
+      function updateRincianGabungan(nilaiRab) {
+        const rab = Math.round(Math.max(0, Number(nilaiRab) || 0));
+        const saldo = getSaldoTahunLalu();
+        const gabungan = rab + saldo;
+        if (rincianRabLabel) rincianRabLabel.textContent = 'Rp ' + formatTitik(rab);
+        if (rincianSaldoLaluLabel) rincianSaldoLaluLabel.textContent = 'Rp ' + formatTitik(saldo);
+        if (rincianGabunganLabel) rincianGabunganLabel.textContent = 'Rp ' + formatTitik(gabungan);
+        return gabungan;
       }
 
       function getTotalRabTerpilih() {
@@ -385,8 +428,9 @@
           if (sumPersenLembagaBadge) {
             sumPersenLembagaBadge.textContent = sumPctLembaga.toFixed(2) + '%';
           }
-          if (updateTotalInput && totalManual > 0) {
-            setFormattedInput(totalInput, totalManual);
+          const gabunganManual = updateRincianGabungan(totalManual);
+          if (updateTotalInput && gabunganManual > 0) {
+            setFormattedInput(totalInput, gabunganManual);
           }
           hitungOtomatis();
         }
@@ -413,6 +457,7 @@
           if (sumPersenLembagaBadge) {
             sumPersenLembagaBadge.textContent = sumPctRab.toFixed(2) + '%';
           }
+          updateRincianGabungan(totalRab);
         } else {
           hitungManualLembaga(false);
         }
@@ -484,8 +529,9 @@
       function terapkanDariRab() {
         if (!totalInput || wilayahInputs.length === 0) return;
         const totalRabTerpilih = refreshRabSummary();
-        const baseTotal = totalRabTerpilih > 0
-          ? totalRabTerpilih
+        const gabunganAuto = updateRincianGabungan(totalRabTerpilih);
+        const baseTotal = gabunganAuto > 0
+          ? gabunganAuto
           : parseAngka(totalInput.value);
         setFormattedInput(totalInput, baseTotal);
 
@@ -627,6 +673,17 @@
         });
       }
 
+      if (saldoLaluInput) {
+        saldoLaluInput.addEventListener('input', function() {
+          this.value = formatTitik(parseAngka(this.value));
+          if (!isManualMode()) {
+            terapkanDariRab();
+          } else {
+            hitungManualLembaga(true);
+          }
+        });
+      }
+
       if (totalInput) {
         totalInput.addEventListener('input', function() {
           this.value = formatTitik(parseAngka(this.value));
@@ -684,6 +741,7 @@
         });
       }
 
+      if (saldoLaluInput) setFormattedInput(saldoLaluInput, parseAngka(saldoLaluInput.value));
       setFormattedInput(totalInput, parseAngka(totalInput && totalInput.value));
       wilayahInputs.forEach(inp => setFormattedInput(inp, parseAngka(inp.value)));
       manualLembagaInputs.forEach(inp => {
