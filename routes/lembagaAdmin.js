@@ -3773,7 +3773,7 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
       rawDipilih.map(v => Number(String(v).trim())).filter(n => Number.isFinite(n) && n > 0)
     ));
 
-    if (aksiSimpan !== 'simpan_wilayah' || dipilihIds.length > 0) {
+    if (aksiSimpan !== 'simpan_wilayah') {
       await ModelInisial.destroy({
         where: { lembagaId: Number(lembagaId), scope_type: scopeLembagaDipilih }
       });
@@ -3789,7 +3789,7 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
     }
 
     let sumManualLembaga = 0;
-    if (aksiSimpan === 'simpan_manual_lembaga' || Object.keys(inputManualLembaga).length > 0) {
+    if (aksiSimpan !== 'simpan_wilayah' && (aksiSimpan === 'simpan_manual_lembaga' || Object.keys(inputManualLembaga).length > 0)) {
       await ModelInisial.destroy({
         where: { lembagaId: Number(lembagaId), scope_type: scopeManualLembaga }
       });
@@ -3810,7 +3810,7 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
       }
     }
 
-    if (aksiSimpan === 'simpan_manual_lembaga' && (sumManualLembaga > 0 || saldoTahunLalu > 0)) {
+    if ((aksiSimpan === 'simpan_manual_lembaga' || modeDipilih === 'manual') && (sumManualLembaga > 0 || saldoTahunLalu > 0) && totalPemorsian <= 0) {
       totalPemorsian = sumManualLembaga + saldoTahunLalu;
     }
 
@@ -3863,7 +3863,7 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
       }
     }
 
-    if (aksiSimpan === 'simpan_wilayah' || Object.keys(inputNominal).length > 0) {
+    if (aksiSimpan === 'simpan_wilayah') {
       await ModelInisial.destroy({
         where: { lembagaId: Number(lembagaId), scope_type: scopeWilayah }
       });
@@ -3883,7 +3883,13 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
 
     const labelMode = modeDipilih === 'rab' ? 'Auto' : 'Manual';
     const totalPersen = totalPemorsian > 0 ? ((sumWilayah / totalPemorsian) * 100).toFixed(2) : '0.00';
-    req.session.success_msg = `Pemorsian awal tahun ${tahun} (${labelMode}) berhasil disimpan (Total: Rp ${totalPemorsian.toLocaleString('id-ID')}, Terbagi ke Daerah: ${totalPersen}%).`;
+    if (aksiSimpan === 'simpan_acuan') {
+      req.session.success_msg = `Langkah 1–3 berhasil disimpan (Mode ${labelMode}, Total Pemorsian: Rp ${totalPemorsian.toLocaleString('id-ID')}). Silakan lanjutkan pembagian jatah daerah pada Langkah 4.`;
+    } else if (aksiSimpan === 'simpan_wilayah') {
+      req.session.success_msg = `Langkah 4 (Pembagian Daerah Tahun ${tahun}) berhasil disimpan (Terbagi: Rp ${sumWilayah.toLocaleString('id-ID')} / ${totalPersen}% dari Rp ${totalPemorsian.toLocaleString('id-ID')}).`;
+    } else {
+      req.session.success_msg = `Pemorsian awal tahun ${tahun} (${labelMode}) berhasil disimpan (Total: Rp ${totalPemorsian.toLocaleString('id-ID')}, Terbagi ke Daerah: ${totalPersen}%).`;
+    }
     return res.redirect(`/lembaga-admin/setoran-daerah/pemorsian?tahun=${tahun}`);
   } catch (err) {
     console.error('Error POST /setoran-daerah/pemorsian:', err);
