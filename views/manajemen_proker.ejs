@@ -102,10 +102,17 @@
                                                             <a href="/lembaga-admin/proker/rab/<%= p.id %>" class="btn btn-outline-primary btn-sm" title="Kelola RAB / Rincian Biaya">
                                                                 <i class="fas fa-calculator me-1"></i> RAB
                                                             </a>
-                                                            <% if (userSession.role === 'admin_lembaga' || p.bidangId === userSession.id_bidang) { %>
+                                                            <% if (userSession.role === 'admin_lembaga' || userSession.role === 'superadmin' || p.bidangId === userSession.id_bidang) { %>
                                                                 <a href="/lembaga-admin/proker/edit/<%= p.id %>" class="btn btn-outline-warning btn-sm" title="Edit Program Kerja">
                                                                     <i class="fas fa-edit"></i>
                                                                 </a>
+                                                            <% } %>
+                                                            <% if (userSession && (userSession.role === 'admin_lembaga' || userSession.role === 'superadmin')) { %>
+                                                                <form action="/lembaga-admin/proker/hapus/<%= p.id %>" method="POST" class="d-inline" onsubmit="return confirm('Yakin ingin menghapus program kerja "<%= p.nama_program.replace(/"/g, '') %>" beserta seluruh rincian RAB-nya?');">
+                                                                    <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus Program Kerja (Admin)">
+                                                                        <i class="fas fa-trash-alt"></i>
+                                                                    </button>
+                                                                </form>
                                                             <% } %>
                                                         </div>
                                                     </td>

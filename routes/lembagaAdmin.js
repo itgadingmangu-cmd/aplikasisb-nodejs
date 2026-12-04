@@ -1657,6 +1657,73 @@ router.post('/proker/edit/:id', isLoggedIn, async (req, res) => {
     }
 });
 
+router.post('/proker/hapus/:id', isLoggedIn, async (req, res) => {
+    try {
+        const prokerId = parsePositiveInt(req.params.id);
+        const user = req.session.user;
+        const lembagaId = getActiveLembagaId(user);
+
+        if (!isAdminStrukturalUser(user)) {
+            req.session.error_msg = 'Akses ditolak! Penghapusan program kerja hanya dapat dilakukan oleh Admin Lembaga.';
+            return res.redirect('/lembaga-admin/proker');
+        }
+
+        if (!prokerId || !lembagaId) {
+            req.session.error_msg = 'Data program kerja tidak valid.';
+            return res.redirect('/lembaga-admin/proker');
+        }
+
+        const pengaturan = await getCachedPengaturan();
+        const tahunAktifInt = getTahunAktifInt(pengaturan);
+
+        const proker = await Proker.findOne({
+            where: { id: prokerId, lembagaId, tahun: tahunAktifInt }
+        });
+
+        if (!proker) {
+            req.session.error_msg = 'Program kerja tidak ditemukan pada lembaga dan tahun anggaran aktif.';
+            return res.redirect('/lembaga-admin/proker');
+        }
+
+        const [jumlahRealisasi, proposals] = await Promise.all([
+            RealisasiBiaya.count({ where: { prokerId: proker.id } }),
+            Proposal.findAll({ where: { prokerId: proker.id }, attributes: ['id', 'status'] })
+        ]);
+
+        const statusTerkunci = ['disetujui', 'dana cair', 'dicairkan', 'menunggu verifikasi lpj', 'selesai', 'lpj disetujui'];
+        const adaProposalBerjalan = proposals.some(pr =>
+            statusTerkunci.includes(String(pr.status || '').trim().toLowerCase())
+        );
+
+        let adaLpj = false;
+        if (RealisasiLpj && proposals.length > 0) {
+            const propIds = proposals.map(pr => pr.id);
+            const countLpj = await RealisasiLpj.count({ where: { proposalId: propIds } });
+            adaLpj = countLpj > 0;
+        }
+
+        if (jumlahRealisasi > 0 || adaProposalBerjalan || adaLpj) {
+            req.session.error_msg = `Program kerja "${proker.nama_program}" tidak dapat dihapus karena sudah memiliki pengajuan yang disetujui, dana cair, atau laporan realisasi/LPJ.`;
+            return res.redirect('/lembaga-admin/proker');
+        }
+
+        const namaTerhapus = proker.nama_program;
+
+        if (proposals.length > 0) {
+            await Proposal.destroy({ where: { prokerId: proker.id } });
+        }
+        await RincianBiaya.destroy({ where: { prokerId: proker.id } });
+        await proker.destroy();
+
+        req.session.success_msg = `Program kerja "${namaTerhapus}" beserta rincian RAB-nya berhasil dihapus.`;
+        return res.redirect('/lembaga-admin/proker');
+    } catch (err) {
+        console.error('Gagal menghapus proker:', err);
+        req.session.error_msg = 'Terjadi kesalahan saat menghapus program kerja: ' + err.message;
+        return res.redirect('/lembaga-admin/proker');
+    }
+});
+
 router.get('/proker/rab/:id', isLoggedIn, async (req, res) => {
     try {
         const prokerId = parsePositiveInt(req.params.id);
