@@ -87,6 +87,36 @@ module.exports = (sequelize, DataTypes) => {
     print_pembina: {
       type: DataTypes.BOOLEAN,
       defaultValue: true
+    },
+
+    // Konfigurasi Desain Smartcard per Lembaga
+    smartcard_bg_depan: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    smartcard_bg_belakang: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+    smartcard_orientasi: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'portrait'
+    },
+    smartcard_kode_tipe: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'qr'
+    },
+    smartcard_warna_utama: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: '#1e3a8a'
+    },
+    smartcard_warna_teks: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: '#0f172a'
     }
   }, {
     sequelize,

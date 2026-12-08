@@ -877,6 +877,148 @@ app.get('/lembaga/dashboard', isAuthenticated, (req, res) => {
     return res.redirect('/lembaga-admin');
 });
 
+// --- API MESIN PRESENSI NFC MANDIRI / IOT (ESP32 / KIOSK TANPA SESI BROWSER) ---
+app.all('/api/presensi/nfc-tap', async (req, res) => {
+    try {
+        const models = require('./models');
+        const { Anggota, KegiatanPresensi, PresensiDetail, MesinPresensi } = models;
+        if (!MesinPresensi || !Anggota || !KegiatanPresensi || !PresensiDetail) {
+            return res.status(503).json({ ok: false, message: 'Modul presensi belum siap.' });
+        }
+
+        const kodeMesin = String(req.body?.kode_mesin || req.query?.kode_mesin || req.headers['x-mesin-kode'] || '').trim().toUpperCase();
+        const tokenMesin = String(req.body?.token_mesin || req.query?.token_mesin || req.headers['x-mesin-token'] || '').trim();
+        const rawNfc = String(req.body?.nfc_id || req.body?.uid || req.query?.nfc_id || req.query?.uid || '').trim();
+        const nfcIdClean = rawNfc.replace(/[:\s-]+/g, '').toUpperCase();
+
+        if (!kodeMesin || !tokenMesin) {
+            return res.status(401).json({ ok: false, message: 'Header/parameter kode_mesin dan token_mesin wajib disertakan.' });
+        }
+        if (!nfcIdClean || nfcIdClean.length < 4) {
+            return res.status(400).json({ ok: false, message: 'ID kartu NFC tidak valid.' });
+        }
+
+        const mesin = await MesinPresensi.findOne({
+            where: { kode_mesin: kodeMesin, token_api: tokenMesin }
+        });
+        if (!mesin) {
+            return res.status(401).json({ ok: false, message: 'ID Mesin atau Token API tidak valid.' });
+        }
+        if (!mesin.aktif) {
+            return res.status(403).json({ ok: false, message: `Mesin "${mesin.nama_mesin}" sedang dinonaktifkan.` });
+        }
+
+        const now = new Date();
+        await mesin.update({ last_ping_at: now });
+
+        let kegiatan = null;
+        if (mesin.kegiatanId_aktif) {
+            kegiatan = await KegiatanPresensi.findOne({
+                where: { id: mesin.kegiatanId_aktif, lembagaId: mesin.lembagaId, status: 'Dibuka' }
+            });
+        }
+        if (!kegiatan) {
+            const todayIso = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 10);
+            const whereKeg = { lembagaId: mesin.lembagaId, status: 'Dibuka', tanggal: todayIso };
+            if (mesin.bidangId) {
+                whereKeg[Op.or] = [{ bidangId: mesin.bidangId }, { bidangId: null }];
+            }
+            kegiatan = await KegiatanPresensi.findOne({
+                where: whereKeg,
+                order: [['id', 'DESC']]
+            });
+        }
+        if (!kegiatan) {
+            const whereFallback = { lembagaId: mesin.lembagaId, status: 'Dibuka' };
+            if (mesin.bidangId) {
+                whereFallback[Op.or] = [{ bidangId: mesin.bidangId }, { bidangId: null }];
+            }
+            kegiatan = await KegiatanPresensi.findOne({
+                where: whereFallback,
+                order: [['tanggal', 'DESC'], ['id', 'DESC']]
+            });
+        }
+
+        if (!kegiatan) {
+            return res.status(404).json({ ok: false, message: 'Tidak ada sesi kegiatan presensi yang sedang Dibuka pada lembaga ini.' });
+        }
+
+        const whereAnggota = { lembagaId: mesin.lembagaId, nfc_id: nfcIdClean };
+        if (mesin.bidangId) {
+            whereAnggota.bidangId = mesin.bidangId;
+        }
+        const anggota = await Anggota.findOne({ where: whereAnggota });
+        if (!anggota) {
+            return res.status(404).json({
+                ok: false,
+                message: `Kartu NFC (${nfcIdClean}) tidak terdaftar pada lembaga ini.`
+            });
+        }
+
+        const existing = await PresensiDetail.findOne({
+            where: { kegiatanId: kegiatan.id, anggotaId: anggota.id, lembagaId: mesin.lembagaId }
+        });
+
+        if (existing && existing.status_kehadiran === 'Hadir' && existing.waktu_hadir) {
+            const diffSec = Math.floor((now.getTime() - new Date(existing.waktu_hadir).getTime()) / 1000);
+            if (diffSec >= 0 && diffSec < 5) {
+                return res.json({
+                    ok: true,
+                    duplicate: true,
+                    message: `Sudah tercatat hadir: ${anggota.nama_lengkap}`,
+                    anggota: {
+                        nama_lengkap: anggota.nama_lengkap,
+                        no_anggota: anggota.no_anggota || '-',
+                        no_kta: anggota.no_kta || '-',
+                        daerah: anggota.korda || '-',
+                        jabatan: anggota.jabatan || anggota.unsur || '-'
+                    },
+                    kegiatan: { id: kegiatan.id, nama_kegiatan: kegiatan.nama_kegiatan },
+                    mesin: { kode_mesin: mesin.kode_mesin, nama_mesin: mesin.nama_mesin },
+                    waktu: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                });
+            }
+        }
+
+        if (existing) {
+            await existing.update({
+                status_kehadiran: 'Hadir',
+                metode_absen: 'Mesin NFC Mandiri',
+                mesin_kode: mesin.kode_mesin,
+                waktu_hadir: existing.waktu_hadir || now
+            });
+        } else {
+            await PresensiDetail.create({
+                kegiatanId: kegiatan.id,
+                anggotaId: anggota.id,
+                lembagaId: mesin.lembagaId,
+                status_kehadiran: 'Hadir',
+                metode_absen: 'Mesin NFC Mandiri',
+                mesin_kode: mesin.kode_mesin,
+                waktu_hadir: now
+            });
+        }
+
+        return res.json({
+            ok: true,
+            message: `Selamat datang, ${anggota.nama_lengkap}`,
+            anggota: {
+                nama_lengkap: anggota.nama_lengkap,
+                no_anggota: anggota.no_anggota || '-',
+                no_kta: anggota.no_kta || '-',
+                daerah: anggota.korda || '-',
+                jabatan: anggota.jabatan || anggota.unsur || '-'
+            },
+            kegiatan: { id: kegiatan.id, nama_kegiatan: kegiatan.nama_kegiatan },
+            mesin: { kode_mesin: mesin.kode_mesin, nama_mesin: mesin.nama_mesin },
+            waktu: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        });
+    } catch (err) {
+        console.error('Error /api/presensi/nfc-tap:', err);
+        return res.status(500).json({ ok: false, message: 'Kesalahan server: ' + err.message });
+    }
+});
+
 // --- DAFTARKAN RUTE MODUL APLIKASI ---
 app.use('/proker', isAuthenticated, prokerRoutes);
 app.use('/lembaga-admin', isAuthenticated, lembagaAdminRoutes);

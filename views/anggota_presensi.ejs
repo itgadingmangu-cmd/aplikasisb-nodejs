@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presensi Kegiatan - <%= pengaturan.nama_aplikasi %></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075); }
+        #qrReaderContainer { width: 100%; max-width: 360px; margin: 0 auto; border-radius: 10px; overflow: hidden; }
+        .status-pill-Hadir { background-color: #dcfce7; color: #166534; border: 1px solid #86efac; }
+        .status-pill-Izin { background-color: #fef9c3; color: #854d0e; border: 1px solid #fde047; }
+        .status-pill-Sakit { background-color: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
+        .status-pill-Alpa { background-color: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .status-pill-Belum { background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+    </style>
+</head>
+<body>
+    <div class="d-flex flex-column flex-lg-row min-vh-100">
+        <%- include('partials/sidebar') %>
+
+        <div class="flex-grow-1 p-3 p-md-4">
+            <div class="container-fluid px-0">
+
+                <!-- Header -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                    <div>
+                        <div class="small text-primary fw-semibold mb-1"><i class="fas fa-users-cog me-1"></i> Manajemen Anggota</div>
+                        <h2 class="fw-bold text-dark mb-1">
+                            <i class="fas fa-qrcode text-primary me-2"></i>Presensi Kegiatan
+                        </h2>
+                        <p class="text-muted mb-0">Pencatatan kehadiran Musyawarah, Konsolidasi, Rapat, dan Diklat via Scan QR Smartcard atau Checklist.</p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <% if (access && access.isCentral) { %>
+                            <button type="button" class="btn btn-outline-primary fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalMesinPresensi">
+                                <i class="fas fa-microchip me-1"></i> ID Mesin Presensi (<%= (daftarMesin || []).length %>)
+                            </button>
+                        <% } %>
+                        <% if (access && access.isCentral) { %>
+                            <a href="/lembaga-admin/anggota/cetak-daftar-hadir<%= kegiatanAktif ? ('?kegiatanId=' + kegiatanAktif.id) : '' %>" class="btn btn-outline-secondary fw-semibold shadow-sm">
+                                <i class="fas fa-print me-1"></i> Cetak Daftar Hadir
+                            </a>
+                        <% } %>
+                        <a href="/lembaga-admin/anggota/rekap" class="btn btn-outline-success fw-semibold shadow-sm">
+                            <i class="fas fa-chart-bar me-1"></i> Laporan & Rekap
+                        </a>
+                        <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                            <button type="button" class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalBuatKegiatan">
+                                <i class="fas fa-plus-circle me-1"></i> Buat Sesi Kegiatan
+                            </button>
+                        <% } %>
+                    </div>
+                </div>
+
+                <% if (typeof success_msg !== 'undefined' && success_msg) { %>
+                    <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-check-circle me-2"></i> <%= success_msg %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+                <% if (typeof error_msg !== 'undefined' && error_msg) { %>
+                    <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-exclamation-triangle me-2"></i> <%= error_msg %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+
+                <!-- Pemilih Sesi Kegiatan -->
+                <div class="card p-3 bg-white mb-4">
+                    <div class="row g-3 align-items-center">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold mb-1">Pilih Sesi Kegiatan Aktif:</label>
+                            <form method="GET" action="/lembaga-admin/anggota/presensi" class="d-flex gap-2">
+                                <select name="kegiatanId" class="form-select form-select-sm fw-semibold" onchange="this.form.submit()">
+                                    <% if (!daftarKegiatan || daftarKegiatan.length === 0) { %>
+                                        <option value="">-- Belum ada sesi kegiatan --</option>
+                                    <% } else { %>
+                                        <% daftarKegiatan.forEach(k => { %>
+                                            <option value="<%= k.id %>" <%= kegiatanAktif && Number(kegiatanAktif.id) === Number(k.id) ? 'selected' : '' %>>
+                                                [<%= k.tanggal %>] <%= k.jenis_kegiatan %> — <%= k.nama_kegiatan %> (<%= k.status %>)
+                                            </option>
+                                        <% }) %>
+                                    <% } %>
+                                </select>
+                            </form>
+                        </div>
+
+                        <% if (kegiatanAktif) { %>
+                            <div class="col-md-6 d-flex flex-wrap justify-content-md-end align-items-center gap-2">
+                                <span class="badge <%= kegiatanAktif.status === 'Dibuka' ? 'bg-success' : 'bg-secondary' %> px-3 py-2">
+                                    <i class="fas <%= kegiatanAktif.status === 'Dibuka' ? 'fa-door-open' : 'fa-lock' %> me-1"></i>
+                                    Sesi <%= kegiatanAktif.status %>
+                                </span>
+                                <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                    <form action="/lembaga-admin/anggota/presensi/kegiatan/<%= kegiatanAktif.id %>/status" method="POST" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-outline-warning fw-semibold">
+                                            <%= kegiatanAktif.status === 'Dibuka' ? 'Tutup Sesi' : 'Buka Kembali Sesi' %>
+                                        </button>
+                                    </form>
+                                    <form action="/lembaga-admin/anggota/presensi/kegiatan/<%= kegiatanAktif.id %>/hapus" method="POST" class="d-inline" onsubmit="return confirm('Hapus sesi kegiatan ini beserta seluruh catatan kehadirannya?');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus Kegiatan">
+                                            <i class="fas fa-trash-alt"></i>
+                                        </button>
+                                    </form>
+                                <% } %>
+                            </div>
+                        <% } %>
+                    </div>
+
+                    <% if (kegiatanAktif) { %>
+                        <div class="mt-3 pt-2 border-top d-flex flex-wrap gap-3 small text-muted">
+                            <span><i class="fas fa-tag text-primary me-1"></i> Jenis: <strong><%= kegiatanAktif.jenis_kegiatan %></strong></span>
+                            <span><i class="fas fa-calendar-day text-primary me-1"></i> Tanggal: <strong><%= kegiatanAktif.tanggal %></strong> <%= kegiatanAktif.waktu_mulai ? ('(' + kegiatanAktif.waktu_mulai + (kegiatanAktif.waktu_selesai ? ' - ' + kegiatanAktif.waktu_selesai : '') + ')') : '' %></span>
+                            <span><i class="fas fa-map-marker-alt text-danger me-1"></i> Lokasi: <strong><%= kegiatanAktif.lokasi || '-' %></strong></span>
+                            <span><i class="fas fa-users text-success me-1"></i> Target: <strong><%= kegiatanAktif.target_unsur || 'Semua' %> / Daerah <%= kegiatanAktif.target_daerah || 'Semua' %></strong></span>
+                        </div>
+                    <% } %>
+                </div>
+
+                <% if (!kegiatanAktif) { %>
+                    <div class="card p-5 bg-white text-center">
+                        <i class="fas fa-calendar-plus fa-3x text-primary opacity-50 mb-3"></i>
+                        <h5 class="fw-bold">Belum Ada Sesi Kegiatan Presensi</h5>
+                        <p class="text-muted mb-3">Klik tombol <strong>Buat Sesi Kegiatan</strong> untuk memulai pencatatan kehadiran Musyawarah, Konsolidasi, atau Rapat.</p>
+                        <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                            <div>
+                                <button type="button" class="btn btn-primary fw-bold px-4" data-bs-toggle="modal" data-bs-target="#modalBuatKegiatan">
+                                    <i class="fas fa-plus-circle me-1"></i> Buat Sesi Kegiatan Pertama
+                                </button>
+                            </div>
+                        <% } %>
+                    </div>
+                <% } else { %>
+                    <!-- Statistik Ringkas Sesi -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-2">
+                            <div class="card p-3 bg-white border-start border-4 border-primary">
+                                <div class="text-muted small">Target Peserta</div>
+                                <div class="fs-4 fw-bold text-primary" id="statTotalPeserta"><%= statistikSesi.total %></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <div class="card p-3 bg-white border-start border-4 border-success">
+                                <div class="text-muted small">Hadir</div>
+                                <div class="fs-4 fw-bold text-success" id="statHadirCount"><%= statistikSesi.hadir %></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <div class="card p-3 bg-white border-start border-4 border-warning">
+                                <div class="text-muted small">Izin</div>
+                                <div class="fs-4 fw-bold text-warning-emphasis"><%= statistikSesi.izin %></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <div class="card p-3 bg-white border-start border-4 border-info">
+                                <div class="text-muted small">Sakit</div>
+                                <div class="fs-4 fw-bold text-info-emphasis"><%= statistikSesi.sakit %></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <div class="card p-3 bg-white border-start border-4 border-danger">
+                                <div class="text-muted small">Alpa</div>
+                                <div class="fs-4 fw-bold text-danger"><%= statistikSesi.alpa %></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <div class="card p-3 bg-white border-start border-4 border-dark">
+                                <div class="text-muted small">Tingkat Hadir</div>
+                                <div class="fs-4 fw-bold text-dark" id="statPersenHadir">
+                                    <%= statistikSesi.total > 0 ? ((statistikSesi.hadir / statistikSesi.total) * 100).toFixed(1) : '0.0' %>%
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <% if (kegiatanAktif.status === 'Dibuka' && access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                        <!-- Panel Scan QR Smartcard & Input Cepat -->
+                        <div class="row g-3 mb-4">
+                            <div class="col-lg-6">
+                                <div class="card p-3 bg-white h-100">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <h6 class="fw-bold mb-0"><i class="fas fa-camera text-primary me-2"></i>Scan QR Smartcard (Kamera)</h6>
+                                        <div class="d-flex gap-1">
+                                            <button type="button" class="btn btn-sm btn-primary fw-semibold" id="btnStartQrCam">
+                                                <i class="fas fa-play me-1"></i> Aktifkan Kamera
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnStopQrCam">
+                                                <i class="fas fa-stop me-1"></i> Matikan
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p class="small text-muted mb-2">Arahkan QR Code pada Smartcard anggota ke kamera HP atau laptop untuk mencatat kehadiran otomatis.</p>
+                                    <div id="qrReaderContainer" class="bg-light border"></div>
+                                </div>
+                            </div>
+
+                            <div class="col-lg-6">
+                                <div class="card p-3 bg-white h-100 d-flex flex-column justify-content-between">
+                                    <div>
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                            <h6 class="fw-bold mb-0"><i class="fas fa-wifi text-success me-2"></i>Tap NFC Smartcard / Scanner USB / Input Cepat</h6>
+                                            <button type="button" class="btn btn-sm btn-outline-info fw-semibold" id="btnStartWebNfcPresensi">
+                                                <i class="fas fa-mobile-alt me-1"></i> Aktifkan Tap NFC HP
+                                            </button>
+                                        </div>
+
+                                        <div class="mb-2">
+                                            <label class="form-label small fw-bold mb-1">ID Mesin / Terminal Aktif:</label>
+                                            <select id="selectMesinAktifBrowser" class="form-select form-select-sm font-monospace">
+                                                <option value="">-- Tanpa ID Mesin (Browser Langsung) --</option>
+                                                <% (daftarMesin || []).filter(m => m.aktif).forEach(m => { %>
+                                                    <option value="<%= m.kode_mesin %>">[<%= m.kode_mesin %>] <%= m.nama_mesin %> (<%= m.tipe_perangkat %>)</option>
+                                                <% }) %>
+                                            </select>
+                                        </div>
+
+                                        <p class="small text-muted mb-2">Tempelkan kartu pada <strong>USB NFC Reader</strong>, atau ketik <strong>ID NFC / Kode QR / No. Anggota / NIK <%= isSenkom ? '/ No. KTA' : '' %></strong> lalu tekan <strong>Enter</strong>.</p>
+                                        <form id="formScanCepat" class="input-group mb-3">
+                                            <input type="text" id="inputKodeScanCepat" class="form-control form-control-lg font-monospace" placeholder="Tap kartu NFC atau scan QR..." autocomplete="off" autofocus>
+                                            <button type="submit" class="btn btn-success fw-bold px-4">
+                                                <i class="fas fa-check me-1"></i> Catat Hadir
+                                            </button>
+                                        </form>
+                                    </div>
+
+                                    <div id="scanFeedbackBox" class="alert alert-light border small mb-0">
+                                        <i class="fas fa-info-circle text-primary me-1"></i> Siap menerima pemindaian Smartcard untuk sesi <strong><%= kegiatanAktif.nama_kegiatan %></strong>.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    <% } %>
+
+                    <!-- Tabel Daftar Peserta & Checklist Kehadiran Manual -->
+                    <form action="/lembaga-admin/anggota/presensi/<%= kegiatanAktif.id %>/simpan-checklist" method="POST" class="card bg-white overflow-hidden">
+                        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <h6 class="fw-bold mb-0"><i class="fas fa-clipboard-check text-primary me-2"></i>Daftar Peserta & Status Kehadiran</h6>
+                                <input type="text" id="filterPesertaInput" class="form-control form-control-sm" placeholder="Cari nama / daerah..." style="width: 210px;">
+                            </div>
+
+                            <% if (kegiatanAktif.status === 'Dibuka' && access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <div class="input-group input-group-sm" style="width: auto;">
+                                        <select name="bulk_status" class="form-select form-select-sm">
+                                            <option value="">-- Set Status Tercentang --</option>
+                                            <option value="Hadir">Hadir</option>
+                                            <option value="Izin">Izin</option>
+                                            <option value="Sakit">Sakit</option>
+                                            <option value="Alpa">Alpa</option>
+                                        </select>
+                                        <button type="submit" class="btn btn-outline-dark fw-semibold">Terapkan</button>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary btn-sm fw-bold px-3">
+                                        <i class="fas fa-save me-1"></i> Simpan Semua Presensi
+                                    </button>
+                                </div>
+                            <% } %>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" id="tabelPesertaPresensi">
+                                <thead class="table-light small text-uppercase">
+                                    <tr>
+                                        <th style="width: 36px;" class="text-center">
+                                            <input type="checkbox" class="form-check-input" id="checkAllPeserta">
+                                        </th>
+                                        <th>No</th>
+                                        <th>Nama Anggota</th>
+                                        <th>Daerah</th>
+                                        <th>Jabatan & Bidang</th>
+                                        <th>Status Kehadiran</th>
+                                        <th>Metode & Waktu</th>
+                                        <th>Catatan</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (!daftarPeserta || daftarPeserta.length === 0) { %>
+                                        <tr>
+                                            <td colspan="8" class="text-center py-5 text-muted">
+                                                Tidak ada anggota yang sesuai dengan kriteria target peserta kegiatan ini.
+                                            </td>
+                                        </tr>
+                                    <% } else { %>
+                                        <% daftarPeserta.forEach((p, idx) => { %>
+                                            <% const pillKey = p.statusKehadiran === 'Belum Absen' ? 'Belum' : p.statusKehadiran; %>
+                                            <tr class="baris-peserta" data-search="<%= (p.nama_lengkap + ' ' + (p.korda || '') + ' ' + (p.jabatan || '')).toLowerCase() %>" id="row-peserta-<%= p.id %>">
+                                                <td class="text-center">
+                                                    <input type="checkbox" class="form-check-input check-peserta-item" name="checked_ids" value="<%= p.id %>">
+                                                </td>
+                                                <td class="fw-semibold"><%= p.nomorUrutTampil %></td>
+                                                <td>
+                                                    <div class="fw-bold text-dark"><%= p.nama_lengkap %></div>
+                                                    <div class="small text-muted font-monospace"><%= p.kodeQr %></div>
+                                                </td>
+                                                <td><span class="badge bg-secondary"><%= p.korda || '-' %></span></td>
+                                                <td>
+                                                    <div class="small fw-semibold"><%= p.jabatan || p.unsur %></div>
+                                                    <div class="small text-muted"><%= p.Bidang ? p.Bidang.nama_bidang : 'Umum' %></div>
+                                                </td>
+                                                <td style="min-width: 155px;">
+                                                    <% if (kegiatanAktif.status === 'Dibuka' && access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                                        <select name="status_anggota[<%= p.id %>]" id="select-status-<%= p.id %>" class="form-select form-select-sm fw-semibold status-pill-<%= pillKey %>">
+                                                            <option value="Belum Absen" <%= p.statusKehadiran === 'Belum Absen' ? 'selected' : '' %>>Belum Absen</option>
+                                                            <option value="Hadir" <%= p.statusKehadiran === 'Hadir' ? 'selected' : '' %>>Hadir</option>
+                                                            <option value="Izin" <%= p.statusKehadiran === 'Izin' ? 'selected' : '' %>>Izin</option>
+                                                            <option value="Sakit" <%= p.statusKehadiran === 'Sakit' ? 'selected' : '' %>>Sakit</option>
+                                                            <option value="Alpa" <%= p.statusKehadiran === 'Alpa' ? 'selected' : '' %>>Alpa</option>
+                                                        </select>
+                                                    <% } else { %>
+                                                        <span class="badge status-pill-<%= pillKey %> px-2 py-1"><%= p.statusKehadiran %></span>
+                                                    <% } %>
+                                                </td>
+                                                <td class="small" id="meta-absen-<%= p.id %>">
+                                                    <div><strong><%= p.metodeAbsen %></strong></div>
+                                                    <% if (p.mesinKode) { %>
+                                                        <span class="badge bg-dark font-monospace" style="font-size: 10px;">Mesin: <%= p.mesinKode %></span>
+                                                    <% } %>
+                                                    <div class="text-muted"><%= p.waktuHadirTampil %></div>
+                                                </td>
+                                                <td style="min-width: 170px;">
+                                                    <% if (kegiatanAktif.status === 'Dibuka' && access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                                        <input type="text" name="catatan_anggota[<%= p.id %>]" class="form-control form-control-sm" value="<%= p.catatanAbsen %>" placeholder="Keterangan...">
+                                                    <% } else { %>
+                                                        <span class="small text-muted"><%= p.catatanAbsen || '-' %></span>
+                                                    <% } %>
+                                                </td>
+                                            </tr>
+                                        <% }) %>
+                                    <% } %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </form>
+                <% } %>
+
+            </div>
+        </div>
+    </div>
+
+    <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+        <!-- Modal Buat Sesi Kegiatan -->
+        <div class="modal fade" id="modalBuatKegiatan" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <form action="/lembaga-admin/anggota/presensi/kegiatan/tambah" method="POST" class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title"><i class="fas fa-calendar-plus me-2"></i>Buat Sesi Kegiatan Presensi</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Jenis Kegiatan</label>
+                                <select name="jenis_kegiatan" class="form-select form-select-sm">
+                                    <% (jenisKegiatanOptions || []).forEach(j => { %>
+                                        <option value="<%= j %>"><%= j %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label small fw-bold">Nama Kegiatan <span class="text-danger">*</span></label>
+                                <input type="text" name="nama_kegiatan" class="form-control form-control-sm" required placeholder="Contoh: Musyawarah Daerah Triwulan I / Konsolidasi Pengurus">
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Tanggal Kegiatan</label>
+                                <input type="date" name="tanggal" class="form-control form-control-sm" value="<%= hariIniIso %>" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Jam Mulai</label>
+                                <input type="time" name="waktu_mulai" class="form-control form-control-sm" value="08:00">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Jam Selesai</label>
+                                <input type="time" name="waktu_selesai" class="form-control form-control-sm" value="12:00">
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">Lokasi / Tempat Kegiatan</label>
+                                <input type="text" name="lokasi" class="form-control form-control-sm" placeholder="Contoh: Aula Gedung DPD / Masjid Agung / Kantor Sekretariat">
+                            </div>
+
+                            <% if (access.lockedBidangId === null) { %>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Target Unsur Peserta</label>
+                                    <select name="target_unsur" class="form-select form-select-sm">
+                                        <option value="Semua">Semua Unsur & Anggota</option>
+                                        <option value="Pengurus Inti & Bidang">Pengurus Inti & Bidang</option>
+                                        <option value="Pimpinan">Ketua, Wakil, Sekretaris & Bendahara</option>
+                                        <% (unsurOptions || []).forEach(u => { %>
+                                            <option value="<%= u %>">Khusus <%= u %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Target Bidang</label>
+                                    <select name="bidangId" class="form-select form-select-sm">
+                                        <option value="all">Semua Bidang / Umum</option>
+                                        <% (semuaBidang || []).forEach(b => { %>
+                                            <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                            <% } %>
+                            <div class="<%= access.lockedBidangId === null ? 'col-md-4' : 'col-12' %>">
+                                <label class="form-label small fw-bold">Target Daerah</label>
+                                <select name="target_daerah" class="form-select form-select-sm">
+                                    <option value="Semua">Semua Daerah</option>
+                                    <% (daftarDaerah || []).forEach(d => { %>
+                                        <option value="<%= d %>"><%= d %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">Catatan / Agenda Singkat</label>
+                                <textarea name="keterangan" class="form-control form-control-sm" rows="2" placeholder="Opsional..."></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary btn-sm fw-bold px-4"><i class="fas fa-save me-1"></i> Simpan & Buka Presensi</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- Modal Manajemen ID Mesin Presensi (USB Reader, HP Android, & Mesin Mandiri / IoT ESP32) -->
+    <div class="modal fade" id="modalMesinPresensi" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="fas fa-microchip me-2"></i>Manajemen ID Mesin Presensi NFC</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-info small mb-3">
+                        <div class="fw-bold mb-1"><i class="fas fa-plug me-1"></i> Integrasi Mesin Mandiri / IoT (ESP32 + PN532 / Kiosk):</div>
+                        <div>Endpoint API: <code>POST /api/presensi/nfc-tap</code>  |  Body JSON / Query: <code>{"kode_mesin":"...", "token_mesin":"...", "nfc_id":"UID_KARTU"}</code></div>
+                    </div>
+
+                    <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                        <form action="/lembaga-admin/anggota/presensi/mesin/tambah" method="POST" class="card p-3 bg-light border mb-4">
+                            <div class="fw-bold small text-primary mb-2"><i class="fas fa-plus-circle me-1"></i> Daftarkan ID Mesin Presensi Baru</div>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">ID / Kode Mesin *</label>
+                                    <input type="text" name="kode_mesin" class="form-control form-control-sm font-monospace text-uppercase" required placeholder="M-AULA-01">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold mb-1">Nama Mesin *</label>
+                                    <input type="text" name="nama_mesin" class="form-control form-control-sm" required placeholder="Terminal Pintu Utama">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">Tipe Perangkat</label>
+                                    <select name="tipe_perangkat" class="form-select form-select-sm">
+                                        <option value="Multi-Perangkat">Semua Perangkat</option>
+                                        <option value="USB NFC Reader">USB NFC Reader</option>
+                                        <option value="HP Android NFC">HP Android NFC</option>
+                                        <option value="Mesin Mandiri / IoT ESP32">Mesin Mandiri / IoT ESP32</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">Lokasi</label>
+                                    <input type="text" name="lokasi" class="form-control form-control-sm" placeholder="Aula / Sekretariat">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">Sesi Kegiatan</label>
+                                    <select name="kegiatanId_aktif" class="form-select form-select-sm">
+                                        <option value="auto">Otomatis Sesi Dibuka</option>
+                                        <% (daftarKegiatan || []).filter(k => k.status === 'Dibuka').forEach(k => { %>
+                                            <option value="<%= k.id %>"><%= k.nama_kegiatan %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                                <div class="col-md-1">
+                                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">Tambah</button>
+                                </div>
+                            </div>
+                        </form>
+                    <% } %>
+
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover align-middle mb-0 small">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>ID Mesin</th>
+                                    <th>Nama & Lokasi</th>
+                                    <th>Tipe Perangkat</th>
+                                    <th>Token API (Mesin Mandiri)</th>
+                                    <th>Sesi Terikat</th>
+                                    <th>Status</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!daftarMesin || daftarMesin.length === 0) { %>
+                                    <tr>
+                                        <td colspan="7" class="text-center py-4 text-muted">Belum ada ID Mesin Presensi yang didaftarkan pada lembaga ini.</td>
+                                    </tr>
+                                <% } else { %>
+                                    <% daftarMesin.forEach(m => { %>
+                                        <tr>
+                                            <td class="font-monospace fw-bold text-primary"><%= m.kode_mesin %></td>
+                                            <td>
+                                                <div class="fw-bold"><%= m.nama_mesin %></div>
+                                                <div class="text-muted"><%= m.lokasi || '-' %></div>
+                                            </td>
+                                            <td><span class="badge bg-info text-dark"><%= m.tipe_perangkat %></span></td>
+                                            <td class="font-monospace">
+                                                <code><%= m.token_api %></code>
+                                            </td>
+                                            <td>
+                                                <%= m.KegiatanAktif ? m.KegiatanAktif.nama_kegiatan : 'Otomatis (Sesi Dibuka)' %>
+                                            </td>
+                                            <td>
+                                                <span class="badge <%= m.aktif ? 'bg-success' : 'bg-secondary' %>"><%= m.aktif ? 'Aktif' : 'Nonaktif' %></span>
+                                            </td>
+                                            <td class="text-nowrap">
+                                                <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                                    <form action="/lembaga-admin/anggota/presensi/mesin/<%= m.id %>/toggle" method="POST" class="d-inline">
+                                                        <button type="submit" class="btn btn-outline-warning btn-sm py-0 px-2">
+                                                            <%= m.aktif ? 'Nonaktifkan' : 'Aktifkan' %>
+                                                        </button>
+                                                    </form>
+                                                    <form action="/lembaga-admin/anggota/presensi/mesin/<%= m.id %>/hapus" method="POST" class="d-inline" onsubmit="return confirm('Hapus mesin <%= m.kode_mesin %>?');">
+                                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">
+                                                            <i class="fas fa-trash"></i>
+                                                        </button>
+                                                    </form>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script>
+        (function() {
+            const kegiatanId = '<%= kegiatanAktif ? kegiatanAktif.id : "" %>';
+            const feedbackBox = document.getElementById('scanFeedbackBox');
+            const inputCepat = document.getElementById('inputKodeScanCepat');
+            const formCepat = document.getElementById('formScanCepat');
+
+            function updateRowUiHadir(anggota) {
+                if (!anggota || !anggota.id) return;
+                const sel = document.getElementById('select-status-' + anggota.id);
+                if (sel) {
+                    sel.value = 'Hadir';
+                    sel.className = 'form-select form-select-sm fw-semibold status-pill-Hadir';
+                }
+                const meta = document.getElementById('meta-absen-' + anggota.id);
+                if (meta) {
+                    const badgeMesin = anggota.mesin_kode ? '<div><span class="badge bg-dark font-monospace" style="font-size:10px;">Mesin: ' + anggota.mesin_kode + '</span></div>' : '';
+                    meta.innerHTML = '<div><strong>' + (anggota.metode || 'QR Smartcard') + '</strong></div>' + badgeMesin + '<div class="text-muted">' + (anggota.waktu || 'Baru saja') + '</div>';
+                }
+                const row = document.getElementById('row-peserta-' + anggota.id);
+                if (row) {
+                    row.classList.add('table-success');
+                    setTimeout(() => row.classList.remove('table-success'), 2000);
+                }
+                const allSelects = Array.from(document.querySelectorAll('select[id^="select-status-"]'));
+                const total = allSelects.length;
+                const hadirCount = allSelects.filter(s => s.value === 'Hadir').length;
+                const hadirEl = document.getElementById('statHadirCount');
+                const persenEl = document.getElementById('statPersenHadir');
+                if (hadirEl) hadirEl.textContent = hadirCount;
+                if (persenEl && total > 0) persenEl.textContent = ((hadirCount / total) * 100).toFixed(1) + '%';
+            }
+
+            const selectMesinAktif = document.getElementById('selectMesinAktifBrowser');
+            if (selectMesinAktif) {
+                const savedMesin = localStorage.getItem('presensi_kode_mesin_aktif') || '';
+                if (savedMesin) selectMesinAktif.value = savedMesin;
+                selectMesinAktif.addEventListener('change', function() {
+                    localStorage.setItem('presensi_kode_mesin_aktif', this.value);
+                });
+            }
+
+            async function kirimScanKode(kode, metode) {
+                if (!kegiatanId || !kode) return;
+                const kodeMesin = selectMesinAktif ? selectMesinAktif.value : '';
+                try {
+                    const resp = await fetch('/lembaga-admin/anggota/presensi/' + kegiatanId + '/scan', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ kode: kode, metode: metode, kode_mesin: kodeMesin })
+                    });
+                    const data = await resp.json();
+                    if (feedbackBox) {
+                        if (data.ok) {
+                            feedbackBox.className = 'alert alert-success small mb-0 fw-semibold';
+                            feedbackBox.innerHTML = '<i class="fas fa-check-circle me-1"></i> ' + data.message + ' (' + (data.anggota.daerah || '-') + ' • ' + data.anggota.waktu + ')';
+                            updateRowUiHadir(data.anggota);
+                        } else {
+                            feedbackBox.className = 'alert alert-danger small mb-0 fw-semibold';
+                            feedbackBox.innerHTML = '<i class="fas fa-times-circle me-1"></i> ' + (data.message || 'Gagal mencatat kehadiran.');
+                        }
+                    }
+                } catch (err) {
+                    if (feedbackBox) {
+                        feedbackBox.className = 'alert alert-danger small mb-0';
+                        feedbackBox.textContent = 'Koneksi gagal saat mengirim data scan.';
+                    }
+                }
+            }
+
+            if (formCepat && inputCepat) {
+                formCepat.addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    const val = inputCepat.value.trim();
+                    if (!val) return;
+                    inputCepat.value = '';
+                    inputCepat.focus();
+                    kirimScanKode(val, 'Input Cepat / Scanner');
+                });
+            }
+
+            // Kamera QR Scanner
+            let html5QrScanner = null;
+            let lastScannedText = '';
+            let lastScannedAt = 0;
+            const btnStart = document.getElementById('btnStartQrCam');
+            const btnStop = document.getElementById('btnStopQrCam');
+
+            if (btnStart && btnStop && window.Html5Qrcode) {
+                btnStart.addEventListener('click', async function() {
+                    try {
+                        html5QrScanner = new Html5Qrcode('qrReaderContainer');
+                        await html5QrScanner.start(
+                            { facingMode: 'environment' },
+                            { fps: 10, qrbox: { width: 220, height: 220 } },
+                            (decodedText) => {
+                                const now = Date.now();
+                                if (decodedText === lastScannedText && (now - lastScannedAt) < 3500) return;
+                                lastScannedText = decodedText;
+                                lastScannedAt = now;
+                                kirimScanKode(decodedText, 'QR Smartcard');
+                            }
+                        );
+                        btnStart.classList.add('d-none');
+                        btnStop.classList.remove('d-none');
+                    } catch (err) {
+                        alert('Kamera tidak dapat diakses. Pastikan izin kamera aktif atau gunakan Input Cepat.');
+                    }
+                });
+
+                btnStop.addEventListener('click', async function() {
+                    if (html5QrScanner) {
+                        await html5QrScanner.stop();
+                        html5QrScanner.clear();
+                        html5QrScanner = null;
+                    }
+                    btnStop.classList.add('d-none');
+                    btnStart.classList.remove('d-none');
+                });
+            }
+
+            // Tap NFC HP Android (Web NFC API) pada Presensi Kegiatan
+            const btnWebNfcPresensi = document.getElementById('btnStartWebNfcPresensi');
+            if (btnWebNfcPresensi) {
+                btnWebNfcPresensi.addEventListener('click', async function() {
+                    if (!('NDEFReader' in window)) {
+                        alert('Browser ini tidak mendukung Web NFC HP. Jika memakai USB NFC Reader di laptop/PC, cukup pastikan kursor berada di kolom input di bawah lalu tempelkan kartu NFC.');
+                        if (inputCepat) inputCepat.focus();
+                        return;
+                    }
+                    try {
+                        const ndef = new NDEFReader();
+                        await ndef.scan();
+                        btnWebNfcPresensi.className = 'btn btn-sm btn-info text-white fw-semibold';
+                        btnWebNfcPresensi.innerHTML = '<i class="fas fa-wifi me-1"></i> NFC HP Aktif (Siap Tap)';
+                        if (feedbackBox) {
+                            feedbackBox.className = 'alert alert-info small mb-0 fw-semibold';
+                            feedbackBox.innerHTML = '<i class="fas fa-wifi me-1"></i> Sensor NFC HP aktif. Tempelkan Smartcard NFC ke belakang HP untuk absen otomatis.';
+                        }
+                        ndef.onreading = (ev) => {
+                            const uid = String(ev.serialNumber || '').replace(/[:\s-]+/g, '').toUpperCase();
+                            if (uid) {
+                                kirimScanKode(uid, 'Tap NFC Smartcard');
+                            }
+                        };
+                    } catch (err) {
+                        alert('Gagal mengaktifkan NFC HP: ' + err.message);
+                    }
+                });
+            }
+
+            // Filter pencarian peserta di tabel
+            const filterInput = document.getElementById('filterPesertaInput');
+            if (filterInput) {
+                filterInput.addEventListener('input', function() {
+                    const q = this.value.toLowerCase().trim();
+                    document.querySelectorAll('.baris-peserta').forEach(tr => {
+                        const hay = tr.getAttribute('data-search') || '';
+                        tr.style.display = (!q || hay.includes(q)) ? '' : 'none';
+                    });
+                });
+            }
+
+            // Checklist pilih semua peserta
+            const checkAll = document.getElementById('checkAllPeserta');
+            const checkItems = Array.from(document.querySelectorAll('.check-peserta-item'));
+            if (checkAll) {
+                checkAll.addEventListener('change', function() {
+                    checkItems.forEach(cb => {
+                        const tr = cb.closest('tr');
+                        if (!tr || tr.style.display !== 'none') {
+                            cb.checked = this.checked;
+                        }
+                    });
+                });
+            }
+        })();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -112,26 +112,49 @@
                   <th class="text-end">Total Nominal Aktif</th>
                   <th class="text-center">Porsi (%)</th>
                   <th class="text-end">Jatah Daerah</th>
+                  <th class="text-end">Kurang / Lebih Setor</th>
                 </tr>
               </thead>
               <tbody>
                 <% (ringkasanWilayah || []).forEach(function(rw) { %>
+                  <% const _sisaRw = Number(rw.nominalJatah || 0) - Number(rw.totalNominal || 0); %>
                   <tr>
                     <td><%= rw.wilayah %></td>
                     <td class="text-center"><%= rw.jumlahTransaksi %></td>
                     <td class="text-end fw-semibold">Rp <%= Number(rw.totalNominal || 0).toLocaleString('id-ID') %></td>
                     <td class="text-center text-primary fw-semibold"><%= Number(rw.persenPorsi || 0).toFixed(2) %>%</td>
                     <td class="text-end fw-bold">Rp <%= Number(rw.nominalJatah || 0).toLocaleString('id-ID') %></td>
+                    <td class="text-end fw-semibold">
+                      <% if (Number(rw.nominalJatah || 0) <= 0 && Number(rw.totalNominal || 0) <= 0) { %>
+                        <span class="text-muted">Rp 0</span>
+                      <% } else if (_sisaRw > 0) { %>
+                        <span class="text-danger">Kurang Rp <%= _sisaRw.toLocaleString('id-ID') %></span>
+                      <% } else if (_sisaRw === 0) { %>
+                        <span class="text-success">Lunas (Rp 0)</span>
+                      <% } else { %>
+                        <span class="text-primary">Lebih Rp <%= Math.abs(_sisaRw).toLocaleString('id-ID') %></span>
+                      <% } %>
+                    </td>
                   </tr>
                 <% }); %>
               </tbody>
               <tfoot class="table-light fw-bold">
+                <% const _totalSisaRekap = Number(typeof totalJatahRekap !== 'undefined' ? totalJatahRekap : 0) - Number(totalAktif || 0); %>
                 <tr>
                   <td>TOTAL</td>
                   <td class="text-center"><%= (ringkasanWilayah || []).reduce((a, b) => a + Number(b.jumlahTransaksi || 0), 0) %></td>
                   <td class="text-end text-success">Rp <%= Number(totalAktif || 0).toLocaleString('id-ID') %></td>
                   <td class="text-center text-primary"><%= (ringkasanWilayah || []).reduce((a, b) => a + Number(b.persenPorsi || 0), 0).toFixed(2) %>%</td>
                   <td class="text-end">Rp <%= Number(typeof totalJatahRekap !== 'undefined' ? totalJatahRekap : 0).toLocaleString('id-ID') %></td>
+                  <td class="text-end">
+                    <% if (_totalSisaRekap > 0) { %>
+                      <span class="text-danger">Kurang Rp <%= _totalSisaRekap.toLocaleString('id-ID') %></span>
+                    <% } else if (_totalSisaRekap === 0) { %>
+                      <span class="text-success">Lunas (Rp 0)</span>
+                    <% } else { %>
+                      <span class="text-primary">Lebih Rp <%= Math.abs(_totalSisaRekap).toLocaleString('id-ID') %></span>
+                    <% } %>
+                  </td>
                 </tr>
               </tfoot>
             </table>

@@ -98,6 +98,52 @@
                 </li>
             <% } %>
 
+            <!-- MENU INDUK: MANAJEMEN ANGGOTA -->
+            <%
+              const _sbRole = String((typeof userSession !== 'undefined' && userSession && userSession.role) || '').trim().toLowerCase();
+              const _sbJabatan = String((typeof userSession !== 'undefined' && userSession && userSession.jabatan) || '').trim().toLowerCase();
+              const _sbBidang = String((typeof userSession !== 'undefined' && userSession && userSession.nama_bidang) || '').trim().toLowerCase();
+              const _sbHasBidang = Boolean(typeof userSession !== 'undefined' && userSession && (userSession.bidangId || userSession.id_bidang));
+              const _sbIsCentral = (_sbRole === 'superadmin' || _sbRole === 'admin' || _sbRole === 'admin_lembaga' || _sbRole === 'sekretaris' || _sbJabatan.includes('sekretaris') || _sbBidang === 'sekretaris' || !_sbHasBidang);
+            %>
+            <li class="nav-item mb-1">
+                <a href="#anggotaSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
+                    <span><i class="fas fa-users-cog me-2"></i> Manajemen Anggota</span>
+                    <i class="fas fa-chevron-down small"></i>
+                </a>
+                <div class="collapse ms-3 mt-1" id="anggotaSubmenu">
+                    <ul class="nav flex-column">
+                        <li class="nav-item mb-1">
+                            <a href="/lembaga-admin/anggota" class="nav-link text-white small py-1 sub-menu-link">
+                                <i class="fas fa-angle-right me-1"></i> Data Anggota
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a href="/lembaga-admin/anggota/presensi" class="nav-link text-white small py-1 sub-menu-link">
+                                <i class="fas fa-angle-right me-1"></i> Presensi Kegiatan
+                            </a>
+                        </li>
+                        <% if (_sbIsCentral) { %>
+                            <li class="nav-item mb-1">
+                                <a href="/lembaga-admin/anggota/cetak-daftar-hadir" class="nav-link text-white small py-1 sub-menu-link">
+                                    <i class="fas fa-angle-right me-1"></i> Cetak Daftar Hadir
+                                </a>
+                            </li>
+                            <li class="nav-item mb-1">
+                                <a href="/lembaga-admin/anggota/smartcard" class="nav-link text-white small py-1 sub-menu-link">
+                                    <i class="fas fa-angle-right me-1"></i> Kartu Anggota / Smartcard
+                                </a>
+                            </li>
+                        <% } %>
+                        <li class="nav-item mb-1">
+                            <a href="/lembaga-admin/anggota/rekap" class="nav-link text-white small py-1 sub-menu-link">
+                                <i class="fas fa-angle-right me-1"></i> Laporan & Rekap
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </li>
+
             <!-- MENU PERENCANAAN -->
             <li class="nav-item mb-1">
                 <a href="#prokerSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">

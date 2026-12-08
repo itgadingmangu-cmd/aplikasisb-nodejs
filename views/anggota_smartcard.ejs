@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kartu Anggota / Smartcard - <%= pengaturan.nama_aplikasi %></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <%
+        const scOrientasi = (lembagaData && lembagaData.smartcard_orientasi === 'landscape') ? 'landscape' : 'portrait';
+        const scKodeTipe = (lembagaData && lembagaData.smartcard_kode_tipe === 'barcode') ? 'barcode' : 'qr';
+        const scWarnaUtama = (lembagaData && lembagaData.smartcard_warna_utama) || '#1e3a8a';
+        const scWarnaTeks = (lembagaData && lembagaData.smartcard_warna_teks) || '#0f172a';
+        const scBgDepan = (lembagaData && lembagaData.smartcard_bg_depan) ? ('/uploads/smartcard/' + lembagaData.smartcard_bg_depan) : '';
+        const scBgBelakang = (lembagaData && lembagaData.smartcard_bg_belakang) ? ('/uploads/smartcard/' + lembagaData.smartcard_bg_belakang) : '';
+    %>
+    <style>
+        :root {
+            --sc-primary: <%= scWarnaUtama %>;
+            --sc-text: <%= scWarnaTeks %>;
+        }
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card-panel { border: none; border-radius: 12px; box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075); }
+        .avatar-table-thumb {
+            width: 52px;
+            height: 64px;
+            object-fit: cover;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+        }
+        .avatar-table-fallback {
+            width: 52px;
+            height: 64px;
+            border-radius: 6px;
+            background: #e2e8f0;
+            color: #475569;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* =========================================================
+           DIMENSI STANDAR CR80 PVC CARD:
+           - Portrait : 54mm x 85.6mm (seperti KTP vertikal / Kartu Pelajar)
+           - Landscape: 85.6mm x 54mm (seperti KTP / SIM)
+           ========================================================= */
+        .sc-face {
+            position: relative;
+            overflow: hidden;
+            background-color: #ffffff;
+            background-size: 100% 100%;
+            background-position: center;
+            background-repeat: no-repeat;
+            border-radius: 3mm;
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+            border: 0.3mm solid #cbd5e1;
+            box-sizing: border-box;
+            margin: 0 auto 14px auto;
+            color: var(--sc-text);
+        }
+
+        /* ORIENTASI PORTRAIT (54mm x 85.6mm) */
+        .sc-face.orient-portrait {
+            width: 54mm;
+            height: 85.6mm;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            text-align: center;
+        }
+        .sc-face.orient-portrait .sc-default-header {
+            background: var(--sc-primary);
+            color: #fff;
+            padding: 2.5mm 2mm;
+            border-bottom: 0.8mm solid #f59e0b;
+        }
+        .sc-face.orient-portrait .sc-portrait-body {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2mm 2.5mm;
+        }
+        .sc-face.orient-portrait.has-custom-bg .sc-portrait-body {
+            padding-top: 15mm;
+        }
+        .sc-face.orient-portrait .sc-photo-circle {
+            width: 22mm;
+            height: 22mm;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 0.6mm solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+            background: #e2e8f0;
+            margin-bottom: 1.8mm;
+        }
+        .sc-face.orient-portrait .sc-photo-circle-fallback {
+            width: 22mm;
+            height: 22mm;
+            border-radius: 50%;
+            border: 0.6mm solid #ffffff;
+            background: #cbd5e1;
+            color: #1e293b;
+            font-weight: 800;
+            font-size: 13pt;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1.8mm;
+        }
+        .sc-face.orient-portrait .sc-nama-text {
+            font-size: 8.2pt;
+            font-weight: 800;
+            text-transform: uppercase;
+            line-height: 1.15;
+            margin-bottom: 0.8mm;
+            max-width: 48mm;
+        }
+        .sc-face.orient-portrait .sc-sub-text {
+            font-size: 6.5pt;
+            font-weight: 700;
+            line-height: 1.2;
+            margin-bottom: 0.6mm;
+        }
+        .sc-face.orient-portrait .sc-meta-text {
+            font-size: 5.8pt;
+            opacity: 0.9;
+            margin-bottom: 1.4mm;
+        }
+        .sc-face.orient-portrait .sc-code-wrap {
+            background: rgba(255, 255, 255, 0.92);
+            padding: 1mm 1.5mm;
+            border-radius: 1.5mm;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sc-face.orient-portrait .sc-code-wrap canvas,
+        .sc-face.orient-portrait .sc-code-wrap img {
+            width: 14mm !important;
+            height: 14mm !important;
+        }
+        .sc-face.orient-portrait .sc-code-wrap svg {
+            max-width: 38mm !important;
+            height: 9.5mm !important;
+        }
+
+        /* ORIENTASI LANDSCAPE (85.6mm x 54mm - SEPERTI KTP/SIM) */
+        .sc-face.orient-landscape {
+            width: 85.6mm;
+            height: 54mm;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            text-align: left;
+        }
+        .sc-face.orient-landscape .sc-default-header {
+            background: var(--sc-primary);
+            color: #fff;
+            padding: 2mm 3.2mm;
+            display: flex;
+            align-items: center;
+            gap: 2mm;
+            border-bottom: 0.8mm solid #f59e0b;
+        }
+        .sc-face.orient-landscape .sc-landscape-body {
+            flex-grow: 1;
+            display: flex;
+            align-items: center;
+            gap: 2.8mm;
+            padding: 2mm 3.2mm;
+        }
+        .sc-face.orient-landscape.has-custom-bg .sc-landscape-body {
+            padding-top: 12mm;
+        }
+        .sc-face.orient-landscape .sc-photo-rect {
+            width: 18mm;
+            height: 23mm;
+            border-radius: 1.8mm;
+            object-fit: cover;
+            border: 0.4mm solid #ffffff;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.18);
+            flex-shrink: 0;
+        }
+        .sc-face.orient-landscape .sc-photo-rect-fallback {
+            width: 18mm;
+            height: 23mm;
+            border-radius: 1.8mm;
+            background: #cbd5e1;
+            color: #1e293b;
+            font-weight: 800;
+            font-size: 12pt;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .sc-face.orient-landscape .sc-land-info {
+            flex-grow: 1;
+            min-width: 0;
+            font-size: 6.2pt;
+            line-height: 1.25;
+        }
+        .sc-face.orient-landscape .sc-nama-text {
+            font-size: 8pt;
+            font-weight: 800;
+            text-transform: uppercase;
+            margin-bottom: 0.6mm;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sc-face.orient-landscape .sc-land-code {
+            background: rgba(255, 255, 255, 0.92);
+            padding: 1mm;
+            border-radius: 1.5mm;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sc-face.orient-landscape .sc-land-code canvas,
+        .sc-face.orient-landscape .sc-land-code img {
+            width: 16mm !important;
+            height: 16mm !important;
+        }
+        .sc-face.orient-landscape .sc-land-code svg {
+            max-width: 24mm !important;
+            height: 12mm !important;
+        }
+
+        /* Sisi Belakang Default jika belum upload template belakang */
+        .sc-back-default-box {
+            padding: 3mm;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            text-align: center;
+            font-size: 6pt;
+        }
+
+        /* =========================================================
+           ATURAN PRINT KHUSUS PRINTER KARTU PVC (1 KARTU / HALAMAN)
+           ========================================================= */
+        @media print {
+            html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+            }
+            .sidebar-responsive, .no-print, .modal-header, .modal-footer, .modal-backdrop {
+                display: none !important;
+            }
+            body > .d-flex {
+                display: none !important;
+            }
+            #modalPrintSmartcard {
+                display: block !important;
+                position: static !important;
+                overflow: visible !important;
+                background: #ffffff !important;
+            }
+            #modalPrintSmartcard .modal-dialog {
+                margin: 0 !important;
+                padding: 0 !important;
+                max-width: none !important;
+                width: auto !important;
+            }
+            #modalPrintSmartcard .modal-content,
+            #modalPrintSmartcard .modal-body {
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #ffffff !important;
+            }
+            .sc-print-item.sc-hidden-item {
+                display: none !important;
+            }
+            .sc-face {
+                margin: 0 !important;
+                border: none !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+                page-break-after: always !important;
+                break-after: page !important;
+            }
+            .sc-face.sc-last-page {
+                page-break-after: auto !important;
+                break-after: auto !important;
+            }
+        }
+    </style>
+    <style id="dynamicPvcPageStyle">
+        @page {
+            size: <%= scOrientasi === 'landscape' ? '85.6mm 54mm' : '54mm 85.6mm' %>;
+            margin: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="d-flex flex-column flex-lg-row min-vh-100 no-print">
+        <%- include('partials/sidebar') %>
+
+        <div class="flex-grow-1 p-3 p-md-4">
+            <div class="container-fluid px-0">
+
+                <!-- Header -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                    <div>
+                        <div class="small text-primary fw-semibold mb-1"><i class="fas fa-users-cog me-1"></i> Manajemen Anggota</div>
+                        <h2 class="fw-bold text-dark mb-1">
+                            <i class="fas fa-id-card text-primary me-2"></i>Kartu Anggota / Smartcard & ID NFC
+                        </h2>
+                        <p class="text-muted mb-0">
+                            Lembaga Aktif: <strong><%= (lembagaData && lembagaData.nama_organisasi) || '-' %></strong> — Atur desain template kartu lembaga, daftarkan/update ID NFC massal, dan cetak ke printer kartu PVC.
+                        </p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <% if (access && access.isCentral) { %>
+                            <button type="button" class="btn btn-outline-primary fw-semibold shadow-sm" data-bs-toggle="collapse" data-bs-target="#panelDesainLembaga">
+                                <i class="fas fa-palette me-1"></i> Upload & Atur Desain Kartu Lembaga
+                            </button>
+                        <% } %>
+                        <a href="/lembaga-admin/anggota/presensi" class="btn btn-outline-dark fw-semibold shadow-sm">
+                            <i class="fas fa-wifi me-1"></i> Presensi & Mesin NFC
+                        </a>
+                    </div>
+                </div>
+
+                <% if (typeof success_msg !== 'undefined' && success_msg) { %>
+                    <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-check-circle me-2"></i> <%= success_msg %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+                <% if (typeof error_msg !== 'undefined' && error_msg) { %>
+                    <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-exclamation-triangle me-2"></i> <%= error_msg %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+
+                <!-- Panel Upload & Pengaturan Desain Smartcard per Lembaga (Admin & Sekretaris) -->
+                <% if (access && access.isCentral) { %>
+                    <div class="collapse <%= (!scBgDepan && !scBgBelakang) ? 'show' : '' %> mb-4" id="panelDesainLembaga">
+                        <div class="card card-panel p-4 bg-white border-start border-4 border-primary">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold text-dark mb-0">
+                                    <i class="fas fa-paint-brush text-primary me-2"></i>Desain Template Smartcard Khusus "<%= (lembagaData && lembagaData.nama_organisasi) || 'Lembaga' %>"
+                                </h6>
+                                <span class="badge bg-primary bg-opacity-10 text-primary">Berlaku khusus lembaga ini</span>
+                            </div>
+
+                            <form action="/lembaga-admin/anggota/smartcard/desain" method="POST" enctype="multipart/form-data" class="row g-3">
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Upload Template Latar Sisi DEPAN (PNG/JPG)</label>
+                                    <input type="file" name="bg_depan" accept=".png,.jpg,.jpeg,.webp" class="form-control form-control-sm">
+                                    <div class="form-text small">Ukuran ideal CR80: 638×1011 px (Portrait) atau 1011×638 px (Landscape).</div>
+                                    <% if (scBgDepan) { %>
+                                        <div class="mt-2 d-flex align-items-center gap-2">
+                                            <img src="<%= scBgDepan %>" alt="Depan" style="height: 48px; border-radius: 4px; border: 1px solid #cbd5e1;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="hapus_bg_depan" value="1" id="chkHapusDepan">
+                                                <label class="form-check-label small text-danger" for="chkHapusDepan">Hapus latar depan</label>
+                                            </div>
+                                        </div>
+                                    <% } %>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Upload Template Latar Sisi BELAKANG (PNG/JPG)</label>
+                                    <input type="file" name="bg_belakang" accept=".png,.jpg,.jpeg,.webp" class="form-control form-control-sm">
+                                    <div class="form-text small">Berisi visi/misi, tata tertib, atau identitas belakang lembaga.</div>
+                                    <% if (scBgBelakang) { %>
+                                        <div class="mt-2 d-flex align-items-center gap-2">
+                                            <img src="<%= scBgBelakang %>" alt="Belakang" style="height: 48px; border-radius: 4px; border: 1px solid #cbd5e1;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="hapus_bg_belakang" value="1" id="chkHapusBelakang">
+                                                <label class="form-check-label small text-danger" for="chkHapusBelakang">Hapus latar belakang</label>
+                                            </div>
+                                        </div>
+                                    <% } %>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <label class="form-label small fw-bold">Orientasi Kartu</label>
+                                            <select name="smartcard_orientasi" class="form-select form-select-sm">
+                                                <option value="portrait" <%= scOrientasi === 'portrait' ? 'selected' : '' %>>Portrait (54 × 85,6 mm)</option>
+                                                <option value="landscape" <%= scOrientasi === 'landscape' ? 'selected' : '' %>>Landscape (85,6 × 54 mm)</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small fw-bold">Jenis Kode Cetak</label>
+                                            <select name="smartcard_kode_tipe" class="form-select form-select-sm">
+                                                <option value="qr" <%= scKodeTipe === 'qr' ? 'selected' : '' %>>QR Code</option>
+                                                <option value="barcode" <%= scKodeTipe === 'barcode' ? 'selected' : '' %>>Barcode (Code128)</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small fw-bold">Warna Header</label>
+                                            <input type="color" name="smartcard_warna_utama" class="form-control form-control-color form-control-sm w-100" value="<%= scWarnaUtama %>">
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small fw-bold">Warna Teks</label>
+                                            <input type="color" name="smartcard_warna_teks" class="form-control form-control-color form-control-sm w-100" value="<%= scWarnaTeks %>">
+                                        </div>
+                                        <div class="col-12 pt-1">
+                                            <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">
+                                                <i class="fas fa-save me-1"></i> Simpan Desain Lembaga
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                <% } %>
+
+                <!-- Filter Pencarian -->
+                <div class="card card-panel p-3 bg-white mb-4">
+                    <form method="GET" action="/lembaga-admin/anggota/smartcard" class="row g-2 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold mb-1">Cari Nama / ID NFC / NIK <%= isSenkom ? '/ No. KTA' : '' %></label>
+                            <input type="text" name="q" class="form-control form-control-sm" value="<%= qFilter || '' %>" placeholder="Ketik nama, ID NFC, NIK...">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Daerah</label>
+                            <select name="daerah" class="form-select form-select-sm">
+                                <option value="all">Semua Daerah</option>
+                                <% (daftarDaerah || []).forEach(d => { %>
+                                    <option value="<%= d %>" <%= daerahFilter === d ? 'selected' : '' %>><%= d %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Unsur</label>
+                            <select name="unsur" class="form-select form-select-sm">
+                                <option value="all">Semua Unsur</option>
+                                <% (unsurOptions || []).forEach(u => { %>
+                                    <option value="<%= u %>" <%= unsurFilter === u ? 'selected' : '' %>><%= u %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-flex gap-1">
+                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold">Filter</button>
+                            <a href="/lembaga-admin/anggota/smartcard" class="btn btn-outline-secondary btn-sm">Reset</a>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Tabel Registrasi / Update ID NFC Massal & Pilihan Cetak Smartcard -->
+                <form action="/lembaga-admin/anggota/smartcard/bulk-update" method="POST" id="formBulkSmartcard" class="card card-panel bg-white overflow-hidden">
+                    <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h6 class="fw-bold text-dark mb-0">
+                                <i class="fas fa-id-badge text-primary me-2"></i>Daftar Smartcard & Registrasi ID NFC (<%= daftarAnggota.length %> anggota)
+                            </h6>
+                            <div class="small text-muted">Tempelkan kartu pada USB NFC Reader di kolom UID atau klik tombol NFC HP untuk mendaftarkan / cetak ulang.</div>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="increment_cetak" value="1" id="chkIncrementCetak">
+                            <label class="form-check-label small fw-semibold" for="chkIncrementCetak">Tandai sebagai Cetak Ulang (+1 riwayat cetak)</label>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-uppercase">
+                                <tr>
+                                    <th style="width: 38px;" class="text-center">
+                                        <input type="checkbox" class="form-check-input" id="checkAllSmartcard" checked title="Pilih Semua">
+                                    </th>
+                                    <th style="width: 55px;">No</th>
+                                    <th style="width: 72px;">Foto</th>
+                                    <th><%= isSenkom ? 'No. KTA / NIK' : 'No. Anggota / NIK' %></th>
+                                    <th style="min-width: 230px;">Nama Lengkap (Cetak Kartu)</th>
+                                    <th>Daerah & Jabatan</th>
+                                    <th style="min-width: 230px;">ID Card / UID NFC</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!daftarAnggota || daftarAnggota.length === 0) { %>
+                                    <tr>
+                                        <td colspan="7" class="text-center py-5 text-muted">
+                                            Belum ada data anggota pada filter ini.
+                                        </td>
+                                    </tr>
+                                <% } else { %>
+                                    <% daftarAnggota.forEach((item, idx) => { %>
+                                        <% const inisial = String(item.nama_lengkap || 'A').trim().split(/\s+/).slice(0, 2).map(s => s.charAt(0).toUpperCase()).join(''); %>
+                                        <tr>
+                                            <td class="text-center">
+                                                <input type="checkbox" class="form-check-input check-sc-row" name="checked_ids" value="<%= item.id %>" checked>
+                                            </td>
+                                            <td class="fw-semibold"><%= item.nomorUrutTampil %></td>
+                                            <td>
+                                                <% if (item.foto) { %>
+                                                    <img src="/uploads/anggota/<%= item.foto %>" alt="Foto" class="avatar-table-thumb" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';">
+                                                    <span class="avatar-table-fallback" style="display:none;"><%= inisial %></span>
+                                                <% } else { %>
+                                                    <span class="avatar-table-fallback"><%= inisial %></span>
+                                                <% } %>
+                                            </td>
+                                            <td class="font-monospace small">
+                                                <% if (isSenkom && item.no_kta) { %>
+                                                    <div class="fw-bold text-primary"><%= item.no_kta %></div>
+                                                <% } %>
+                                                <div><%= item.nik || item.kodeQr %></div>
+                                                <% if (item.jumlah_cetak_kartu > 0) { %>
+                                                    <span class="badge bg-light text-dark border mt-1" style="font-size: 10px;">Cetak: <%= item.jumlah_cetak_kartu %>x</span>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <input
+                                                    type="text"
+                                                    name="nama_anggota[<%= item.id %>]"
+                                                    id="inputNamaRow-<%= item.id %>"
+                                                    class="form-control form-control-sm fw-semibold"
+                                                    value="<%= item.nama_lengkap %>"
+                                                    <%= (access && !access.isReadOnly && access.lockedBidangId !== -1) ? '' : 'readonly' %>
+                                                >
+                                            </td>
+                                            <td>
+                                                <span class="badge bg-secondary"><%= item.korda || '-' %></span>
+                                                <div class="small text-muted mt-1"><%= item.jabatan || item.unsur %></div>
+                                            </td>
+                                            <td>
+                                                <div class="input-group input-group-sm">
+                                                    <input
+                                                        type="text"
+                                                        name="nfc_anggota[<%= item.id %>]"
+                                                        id="inputNfcRow-<%= item.id %>"
+                                                        data-row-idx="<%= idx %>"
+                                                        class="form-control font-monospace text-uppercase input-nfc-batch"
+                                                        value="<%= item.nfc_id || '' %>"
+                                                        placeholder="Tap kartu NFC / ketik UID..."
+                                                        autocomplete="off"
+                                                        <%= (access && !access.isReadOnly && access.lockedBidangId !== -1) ? '' : 'readonly' %>
+                                                    >
+                                                    <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                                        <button type="button" class="btn btn-outline-info btn-tap-nfc-row" data-target="inputNfcRow-<%= item.id %>" title="Tap NFC HP Android">
+                                                            <i class="fas fa-wifi"></i>
+                                                        </button>
+                                                    <% } %>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Footer Aksi (Seperti Contoh: Print + Update Nama & ID Card) -->
+                    <div class="card-footer bg-white py-3 d-flex flex-wrap justify-content-end align-items-center gap-2">
+                        <button type="button" class="btn btn-primary fw-bold px-4" id="btnOpenPrintModal">
+                            <i class="fas fa-print me-1"></i> Print Smart Card (<span id="countCheckedSc"><%= daftarAnggota.length %></span>)
+                        </button>
+                        <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                            <button type="submit" class="btn btn-info text-white fw-bold px-4">
+                                <i class="fas fa-save me-1"></i> Update Nama & ID Card
+                            </button>
+                        <% } %>
+                    </div>
+                </form>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================================
+         MODAL PRINT SMART CARD (PILIH HALAMAN: DEPAN / BELAKANG / DEPAN & BELAKANG)
+         ========================================================================= -->
+    <div class="modal fade" id="modalPrintSmartcard" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white no-print">
+                    <h5 class="modal-title"><i class="fas fa-id-card me-2"></i>Print Smart Card (<%= scOrientasi === 'landscape' ? 'Landscape 85,6 × 54 mm' : 'Portrait 54 × 85,6 mm' %>)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-secondary bg-opacity-10">
+                    <!-- Bar Pilih Halaman Depan / Belakang -->
+                    <div class="card p-3 mb-3 bg-white no-print">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-3 fw-bold small">Pilih Halaman Cetak:</div>
+                            <div class="col-md-5">
+                                <select id="selectSisiPrintModal" class="form-select form-select-sm fw-bold border-primary">
+                                    <option value="front" selected>Depan (1 Kartu / Halaman)</option>
+                                    <option value="back">Belakang (1 Kartu / Halaman)</option>
+                                    <option value="both">Depan & Belakang (2 Halaman / Kartu)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4 text-md-end">
+                                <button type="button" class="btn btn-primary btn-sm fw-bold px-3" id="btnTriggerBrowserPrint">
+                                    <i class="fas fa-print me-1"></i> Cetak Sekarang
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Area Render Kartu Siap Cetak PVC -->
+                    <div id="printPreviewCardsArea">
+                        <% (daftarAnggota || []).forEach((item) => { %>
+                            <% const inisial = String(item.nama_lengkap || 'A').trim().split(/\s+/).slice(0, 2).map(s => s.charAt(0).toUpperCase()).join(''); %>
+                            <% const kodeValue = (isSenkom && item.no_kta) ? item.no_kta : (item.nik || item.kodeQr); %>
+                            <div class="sc-print-item" data-anggota-id="<%= item.id %>">
+
+                                <!-- SISI DEPAN -->
+                                <div
+                                    class="sc-face sc-face-front orient-<%= scOrientasi %> <%= scBgDepan ? 'has-custom-bg' : '' %>"
+                                    style="<%= scBgDepan ? ('background-image: url(\'' + scBgDepan + '\');') : '' %>"
+                                >
+                                    <% if (!scBgDepan) { %>
+                                        <div class="sc-default-header">
+                                            <div class="fw-bold text-uppercase" style="font-size: 7pt; line-height: 1.15;">
+                                                <%= (lembagaData && lembagaData.nama_organisasi) || 'KARTU ANGGOTA' %>
+                                            </div>
+                                            <div style="font-size: 5.2pt; opacity: 0.9;">
+                                                <%= (lembagaData && lembagaData.alamat) || '' %>
+                                            </div>
+                                        </div>
+                                    <% } %>
+
+                                    <% if (scOrientasi === 'portrait') { %>
+                                        <div class="sc-portrait-body">
+                                            <% if (item.foto) { %>
+                                                <img src="/uploads/anggota/<%= item.foto %>" alt="Foto" class="sc-photo-circle" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                                                <div class="sc-photo-circle-fallback" style="display:none;"><%= inisial %></div>
+                                            <% } else { %>
+                                                <div class="sc-photo-circle-fallback"><%= inisial %></div>
+                                            <% } %>
+
+                                            <div class="sc-nama-text" id="previewNama-<%= item.id %>"><%= item.nama_lengkap %></div>
+                                            <div class="sc-sub-text"><%= item.jabatan || item.unsur %></div>
+                                            <div class="sc-meta-text">
+                                                <%= kodeValue %><%= item.korda ? (' • ' + item.korda) : '' %>
+                                            </div>
+
+                                            <div class="sc-code-wrap">
+                                                <% if (scKodeTipe === 'barcode') { %>
+                                                    <svg class="sc-barcode-svg" data-code="<%= item.kodeQr %>"></svg>
+                                                <% } else { %>
+                                                    <div class="sc-qr-box" data-code="<%= item.kodeQr %>"></div>
+                                                <% } %>
+                                            </div>
+                                        </div>
+                                    <% } else { %>
+                                        <div class="sc-landscape-body">
+                                            <% if (item.foto) { %>
+                                                <img src="/uploads/anggota/<%= item.foto %>" alt="Foto" class="sc-photo-rect" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                                                <div class="sc-photo-rect-fallback" style="display:none;"><%= inisial %></div>
+                                            <% } else { %>
+                                                <div class="sc-photo-rect-fallback"><%= inisial %></div>
+                                            <% } %>
+
+                                            <div class="sc-land-info">
+                                                <div class="sc-nama-text" id="previewNama-<%= item.id %>"><%= item.nama_lengkap %></div>
+                                                <div><strong>Jabatan:</strong> <%= item.jabatan || item.unsur %></div>
+                                                <div><strong>ID / NIK:</strong> <%= kodeValue %></div>
+                                                <div><strong>Daerah:</strong> <%= item.korda || '-' %></div>
+                                                <% if (isSenkom && item.ktaInfo && item.ktaInfo.berakhirTampil) { %>
+                                                    <div><strong>Berlaku s/d:</strong> <%= item.ktaInfo.berakhirTampil %></div>
+                                                <% } %>
+                                            </div>
+
+                                            <div class="sc-land-code">
+                                                <% if (scKodeTipe === 'barcode') { %>
+                                                    <svg class="sc-barcode-svg" data-code="<%= item.kodeQr %>"></svg>
+                                                <% } else { %>
+                                                    <div class="sc-qr-box" data-code="<%= item.kodeQr %>"></div>
+                                                <% } %>
+                                            </div>
+                                        </div>
+                                    <% } %>
+                                </div>
+
+                                <!-- SISI BELAKANG -->
+                                <div
+                                    class="sc-face sc-face-back orient-<%= scOrientasi %> <%= scBgBelakang ? 'has-custom-bg' : '' %>"
+                                    style="<%= scBgBelakang ? ('background-image: url(\'' + scBgBelakang + '\');') : '' %> display: none;"
+                                >
+                                    <% if (!scBgBelakang) { %>
+                                        <div class="sc-back-default-box">
+                                            <div class="fw-bold text-uppercase mb-2" style="color: var(--sc-primary); font-size: 7.5pt;">
+                                                <%= (lembagaData && lembagaData.nama_organisasi) || 'SMARTCARD ANGGOTA' %>
+                                            </div>
+                                            <p class="mb-2 px-2">
+                                                Kartu ini merupakan identitas resmi anggota. Pindai QR / Tap NFC pada perangkat presensi saat menghadiri Musyawarah, Konsolidasi, atau Rapat.
+                                            </p>
+                                            <div class="font-monospace fw-bold text-primary"><%= item.kodeQr %></div>
+                                        </div>
+                                    <% } %>
+                                </div>
+
+                            </div>
+                        <% }) %>
+                    </div>
+                </div>
+                <div class="modal-footer no-print">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary btn-sm fw-bold px-4" onclick="document.getElementById('btnTriggerBrowserPrint').click()">
+                        <i class="fas fa-print me-1"></i> Print
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+    <script>
+        (function() {
+            // Render QR Code atau Barcode
+            document.querySelectorAll('.sc-qr-box').forEach(el => {
+                const code = el.getAttribute('data-code');
+                if (code && window.QRCode) {
+                    new QRCode(el, {
+                        text: code,
+                        width: 110,
+                        height: 110,
+                        colorDark: '#0f172a',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                }
+            });
+            document.querySelectorAll('.sc-barcode-svg').forEach(svg => {
+                const code = svg.getAttribute('data-code');
+                if (code && window.JsBarcode) {
+                    JsBarcode(svg, code, {
+                        format: 'CODE128',
+                        width: 1.4,
+                        height: 32,
+                        displayValue: true,
+                        fontSize: 9,
+                        margin: 2
+                    });
+                }
+            });
+
+            // USB NFC Reader auto-advance ke baris berikutnya saat Enter
+            const nfcInputs = Array.from(document.querySelectorAll('.input-nfc-batch'));
+            nfcInputs.forEach((inp, idx) => {
+                inp.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        this.value = this.value.replace(/[:\s-]+/g, '').toUpperCase();
+                        const nextInp = nfcInputs[idx + 1];
+                        if (nextInp) {
+                            nextInp.focus();
+                            nextInp.select();
+                        }
+                    }
+                });
+            });
+
+            // Tap NFC HP Android per baris
+            document.querySelectorAll('.btn-tap-nfc-row').forEach(btn => {
+                btn.addEventListener('click', async function() {
+                    const targetId = this.getAttribute('data-target');
+                    const inputEl = document.getElementById(targetId);
+                    if (!('NDEFReader' in window)) {
+                        alert('Browser ini tidak mendukung Web NFC langsung. Silakan klik kolom ID Card / NFC lalu tempelkan kartu pada USB NFC Reader.');
+                        if (inputEl) inputEl.focus();
+                        return;
+                    }
+                    try {
+                        const ndef = new NDEFReader();
+                        await ndef.scan();
+                        alert('Tempelkan kartu NFC ke bagian belakang HP Android Anda sekarang...');
+                        ndef.onreading = (ev) => {
+                            const uid = String(ev.serialNumber || '').replace(/[:\s-]+/g, '').toUpperCase();
+                            if (uid && inputEl) inputEl.value = uid;
+                        };
+                    } catch (err) {
+                        alert('Gagal membaca NFC HP: ' + err.message);
+                    }
+                });
+            });
+
+            // Checklist pilih anggota untuk Print / Update
+            const checkAll = document.getElementById('checkAllSmartcard');
+            const rowChecks = Array.from(document.querySelectorAll('.check-sc-row'));
+            const countLabel = document.getElementById('countCheckedSc');
+
+            function syncRowCheckCount() {
+                const checkedCount = rowChecks.filter(cb => cb.checked).length;
+                if (countLabel) countLabel.textContent = checkedCount;
+                if (checkAll && rowChecks.length > 0) {
+                    checkAll.checked = checkedCount === rowChecks.length;
+                }
+            }
+            if (checkAll) {
+                checkAll.addEventListener('change', function() {
+                    rowChecks.forEach(cb => { cb.checked = this.checked; });
+                    syncRowCheckCount();
+                });
+            }
+            rowChecks.forEach(cb => cb.addEventListener('change', syncRowCheckCount));
+
+            // Sinkronisasi Preview Print Depan / Belakang
+            const selectSisi = document.getElementById('selectSisiPrintModal');
+            function syncPrintPreviewFaces() {
+                const selectedIds = new Set(rowChecks.filter(cb => cb.checked).map(cb => String(cb.value)));
+                const sisi = selectSisi ? selectSisi.value : 'front';
+
+                document.querySelectorAll('.sc-face.sc-last-page').forEach(el => el.classList.remove('sc-last-page'));
+                const visibleFaces = [];
+
+                document.querySelectorAll('.sc-print-item').forEach(wrap => {
+                    const id = String(wrap.getAttribute('data-anggota-id'));
+                    const namaInp = document.getElementById('inputNamaRow-' + id);
+                    const previewNama = document.getElementById('previewNama-' + id);
+                    if (namaInp && previewNama) {
+                        previewNama.textContent = namaInp.value || previewNama.textContent;
+                    }
+
+                    const frontEl = wrap.querySelector('.sc-face-front');
+                    const backEl = wrap.querySelector('.sc-face-back');
+
+                    if (!selectedIds.has(id)) {
+                        wrap.classList.add('sc-hidden-item');
+                        wrap.style.display = 'none';
+                        return;
+                    }
+                    wrap.classList.remove('sc-hidden-item');
+                    wrap.style.display = 'block';
+
+                    if (frontEl) {
+                        const showFront = (sisi === 'front' || sisi === 'both');
+                        frontEl.style.display = showFront ? 'flex' : 'none';
+                        if (showFront) visibleFaces.push(frontEl);
+                    }
+                    if (backEl) {
+                        const showBack = (sisi === 'back' || sisi === 'both');
+                        backEl.style.display = showBack ? 'flex' : 'none';
+                        if (showBack) visibleFaces.push(backEl);
+                    }
+                });
+
+                if (visibleFaces.length > 0) {
+                    visibleFaces[visibleFaces.length - 1].classList.add('sc-last-page');
+                }
+            }
+
+            if (selectSisi) {
+                selectSisi.addEventListener('change', syncPrintPreviewFaces);
+            }
+
+            const btnOpenPrint = document.getElementById('btnOpenPrintModal');
+            if (btnOpenPrint) {
+                btnOpenPrint.addEventListener('click', function() {
+                    const checkedCount = rowChecks.filter(cb => cb.checked).length;
+                    if (checkedCount === 0) {
+                        alert('Centang minimal satu anggota terlebih dahulu untuk dicetak.');
+                        return;
+                    }
+                    syncPrintPreviewFaces();
+                    const modalEl = document.getElementById('modalPrintSmartcard');
+                    if (modalEl && window.bootstrap) {
+                        new bootstrap.Modal(modalEl).show();
+                    }
+                });
+            }
+
+            const btnTriggerPrint = document.getElementById('btnTriggerBrowserPrint');
+            if (btnTriggerPrint) {
+                btnTriggerPrint.addEventListener('click', function() {
+                    syncPrintPreviewFaces();
+                    window.print();
+                });
+            }
+            window.addEventListener('beforeprint', syncPrintPreviewFaces);
+        })();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

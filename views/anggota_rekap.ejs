@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laporan & Rekap Kehadiran - <%= pengaturan.nama_aplikasi %></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075); }
+    </style>
+</head>
+<body>
+    <div class="d-flex flex-column flex-lg-row min-vh-100">
+        <%- include('partials/sidebar') %>
+
+        <div class="flex-grow-1 p-3 p-md-4">
+            <div class="container-fluid px-0">
+
+                <!-- Header -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                    <div>
+                        <div class="small text-primary fw-semibold mb-1"><i class="fas fa-users-cog me-1"></i> Manajemen Anggota</div>
+                        <h2 class="fw-bold text-dark mb-1">
+                            <i class="fas fa-chart-line text-primary me-2"></i>Laporan & Rekap Kehadiran
+                        </h2>
+                        <p class="text-muted mb-0">Grafik keaktifan dan rekapitulasi kehadiran per kegiatan, per daerah, serta per anggota.</p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <% if (access && access.isCentral) { %>
+                            <a href="/lembaga-admin/anggota/rekap/export-excel?tahun=<%= encodeURIComponent(tahunFilter || '') %>" class="btn btn-success fw-semibold shadow-sm">
+                                <i class="fas fa-file-excel me-1"></i> Export Excel Laporan
+                            </a>
+                        <% } %>
+                        <a href="/lembaga-admin/anggota/presensi" class="btn btn-primary fw-semibold shadow-sm">
+                            <i class="fas fa-qrcode me-1"></i> Ke Presensi Kegiatan
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Filter Laporan -->
+                <div class="card p-3 bg-white mb-4">
+                    <form method="GET" action="/lembaga-admin/anggota/rekap" class="row g-2 align-items-end">
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Tahun</label>
+                            <select name="tahun" class="form-select form-select-sm">
+                                <option value="all" <%= tahunFilter === 'all' ? 'selected' : '' %>>Semua Tahun</option>
+                                <% [2025, 2026, 2027, 2028].forEach(th => { %>
+                                    <option value="<%= th %>" <%= String(tahunFilter) === String(th) ? 'selected' : '' %>><%= th %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Jenis Kegiatan</label>
+                            <select name="jenis" class="form-select form-select-sm">
+                                <option value="all" <%= jenisFilter === 'all' ? 'selected' : '' %>>Semua Jenis</option>
+                                <% (jenisKegiatanOptions || []).forEach(j => { %>
+                                    <option value="<%= j %>" <%= jenisFilter === j ? 'selected' : '' %>><%= j %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Daerah</label>
+                            <select name="daerah" class="form-select form-select-sm">
+                                <option value="all" <%= daerahFilter === 'all' ? 'selected' : '' %>>Semua Daerah</option>
+                                <% (daftarDaerah || []).forEach(d => { %>
+                                    <option value="<%= d %>" <%= daerahFilter === d ? 'selected' : '' %>><%= d %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <% if (access && access.isCentral) { %>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Unsur</label>
+                                <select name="unsur" class="form-select form-select-sm">
+                                    <option value="all" <%= unsurFilter === 'all' ? 'selected' : '' %>>Semua Unsur</option>
+                                    <% (unsurOptions || []).forEach(u => { %>
+                                        <option value="<%= u %>" <%= unsurFilter === u ? 'selected' : '' %>><%= u %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                        <% } %>
+                        <% if (access && access.lockedBidangId === null) { %>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Bidang</label>
+                                <select name="bidangId" class="form-select form-select-sm">
+                                    <option value="all">Semua Bidang</option>
+                                    <% (semuaBidang || []).forEach(b => { %>
+                                        <option value="<%= b.id %>" <%= String(bidangFilter) === String(b.id) ? 'selected' : '' %>><%= b.nama_bidang %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                        <% } %>
+                        <div class="col-md-2 d-flex gap-1">
+                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold">Terapkan</button>
+                            <a href="/lembaga-admin/anggota/rekap" class="btn btn-outline-secondary btn-sm">Reset</a>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Kartu KPI -->
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-md-3">
+                        <div class="card p-3 bg-white border-start border-4 border-primary">
+                            <div class="text-muted small">Total Sesi Kegiatan</div>
+                            <div class="fs-3 fw-bold text-primary"><%= ringkasan.totalKegiatan %></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card p-3 bg-white border-start border-4 border-dark">
+                            <div class="text-muted small">Total Anggota Tercakup</div>
+                            <div class="fs-3 fw-bold text-dark"><%= ringkasan.totalAnggota %></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card p-3 bg-white border-start border-4 border-success">
+                            <div class="text-muted small">Akumulasi Kehadiran (Hadir)</div>
+                            <div class="fs-3 fw-bold text-success"><%= ringkasan.totalHadir %></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card p-3 bg-white border-start border-4 border-warning">
+                            <div class="text-muted small">Rata-rata Keaktifan</div>
+                            <div class="fs-3 fw-bold text-warning-emphasis"><%= ringkasan.rataRataKehadiran %>%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grafik Kehadiran -->
+                <div class="row g-4 mb-4">
+                    <div class="col-lg-7">
+                        <div class="card p-3 bg-white h-100">
+                            <h6 class="fw-bold text-dark mb-3"><i class="fas fa-chart-bar text-primary me-2"></i>Grafik Kehadiran per Kegiatan</h6>
+                            <div style="height: 270px;">
+                                <canvas id="chartKehadiranKegiatan"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-5">
+                        <div class="card p-3 bg-white h-100">
+                            <h6 class="fw-bold text-dark mb-3"><i class="fas fa-chart-pie text-success me-2"></i>Distribusi Kehadiran per Daerah</h6>
+                            <div style="height: 270px;">
+                                <canvas id="chartKehadiranDaerah"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabel Rekapitulasi Per Kegiatan -->
+                <div class="card bg-white overflow-hidden mb-4">
+                    <div class="card-header bg-white py-3">
+                        <h6 class="fw-bold mb-0"><i class="fas fa-calendar-check text-primary me-2"></i>Rekapitulasi Kehadiran per Kegiatan</h6>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-uppercase">
+                                <tr>
+                                    <th>No</th>
+                                    <th>Tanggal</th>
+                                    <th>Jenis</th>
+                                    <th>Nama Kegiatan</th>
+                                    <th>Lokasi</th>
+                                    <th class="text-center text-success">Hadir</th>
+                                    <th class="text-center text-warning-emphasis">Izin</th>
+                                    <th class="text-center text-info-emphasis">Sakit</th>
+                                    <th class="text-center text-danger">Alpa</th>
+                                    <th class="text-center">Persentase</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!rekapPerKegiatan || rekapPerKegiatan.length === 0) { %>
+                                    <tr>
+                                        <td colspan="10" class="text-center py-4 text-muted">Belum ada data kegiatan pada filter ini.</td>
+                                    </tr>
+                                <% } else { %>
+                                    <% rekapPerKegiatan.forEach((rk, idx) => { %>
+                                        <tr>
+                                            <td><%= idx + 1 %></td>
+                                            <td class="text-nowrap"><%= rk.tanggal %></td>
+                                            <td><span class="badge bg-primary bg-opacity-10 text-primary"><%= rk.jenis_kegiatan %></span></td>
+                                            <td class="fw-bold">
+                                                <a href="/lembaga-admin/anggota/presensi?kegiatanId=<%= rk.id %>" class="text-decoration-none text-dark">
+                                                    <%= rk.nama_kegiatan %>
+                                                </a>
+                                            </td>
+                                            <td class="small text-muted"><%= rk.lokasi %></td>
+                                            <td class="text-center fw-bold text-success"><%= rk.hadir %></td>
+                                            <td class="text-center fw-semibold text-warning-emphasis"><%= rk.izin %></td>
+                                            <td class="text-center fw-semibold text-info-emphasis"><%= rk.sakit %></td>
+                                            <td class="text-center fw-semibold text-danger"><%= rk.alpa %></td>
+                                            <td class="text-center">
+                                                <span class="badge bg-success"><%= rk.persenHadir %>%</span>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Tabel Rekapitulasi Keaktifan Per Anggota -->
+                <div class="card bg-white overflow-hidden">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="fw-bold mb-0"><i class="fas fa-user-check text-success me-2"></i>Rekapitulasi Keaktifan per Anggota</h6>
+                        <input type="text" id="filterRekapAnggotaInput" class="form-control form-control-sm" placeholder="Cari nama / daerah..." style="width: 220px;">
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-uppercase">
+                                <tr>
+                                    <th>Peringkat</th>
+                                    <th>Nama Anggota</th>
+                                    <th>Daerah</th>
+                                    <th>Jabatan & Bidang</th>
+                                    <th class="text-center">Sesi</th>
+                                    <th class="text-center text-success">Hadir</th>
+                                    <th class="text-center text-warning-emphasis">Izin</th>
+                                    <th class="text-center text-info-emphasis">Sakit</th>
+                                    <th class="text-center text-danger">Alpa</th>
+                                    <th style="width: 170px;">Tingkat Keaktifan</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!rekapPerAnggota || rekapPerAnggota.length === 0) { %>
+                                    <tr>
+                                        <td colspan="10" class="text-center py-4 text-muted">Belum ada data anggota pada filter ini.</td>
+                                    </tr>
+                                <% } else { %>
+                                    <% rekapPerAnggota.forEach((ra, idx) => { %>
+                                        <% const barClass = ra.persen >= 75 ? 'bg-success' : (ra.persen >= 50 ? 'bg-warning' : 'bg-danger'); %>
+                                        <tr class="baris-rekap-anggota" data-search="<%= (ra.nama_lengkap + ' ' + ra.daerah + ' ' + ra.jabatan).toLowerCase() %>">
+                                            <td class="fw-bold text-muted">#<%= idx + 1 %></td>
+                                            <td class="fw-bold text-dark"><%= ra.nama_lengkap %></td>
+                                            <td><span class="badge bg-secondary"><%= ra.daerah %></span></td>
+                                            <td>
+                                                <div class="small fw-semibold"><%= ra.jabatan %></div>
+                                                <div class="small text-muted"><%= ra.bidangNama %></div>
+                                            </td>
+                                            <td class="text-center"><%= ra.totalSesi %></td>
+                                            <td class="text-center fw-bold text-success"><%= ra.hadir %></td>
+                                            <td class="text-center"><%= ra.izin %></td>
+                                            <td class="text-center"><%= ra.sakit %></td>
+                                            <td class="text-center"><%= ra.alpa %></td>
+                                            <td>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <div class="progress flex-grow-1" style="height: 8px;">
+                                                        <div class="progress-bar <%= barClass %>" style="width: <%= ra.persen %>%;"></div>
+                                                    </div>
+                                                    <span class="small fw-bold"><%= ra.persen %>%</span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script>
+        (function() {
+            const dataKeg = <%- JSON.stringify(rekapPerKegiatan || []) %>;
+            const dataDaerah = <%- JSON.stringify(rekapPerDaerah || []) %>;
+
+            if (window.Chart) {
+                const ctxKeg = document.getElementById('chartKehadiranKegiatan');
+                if (ctxKeg) {
+                    new Chart(ctxKeg, {
+                        type: 'bar',
+                        data: {
+                            labels: dataKeg.map(k => k.nama_kegiatan.length > 22 ? k.nama_kegiatan.slice(0, 22) + '...' : k.nama_kegiatan),
+                            datasets: [
+                                { label: 'Hadir', data: dataKeg.map(k => k.hadir), backgroundColor: '#16a34a' },
+                                { label: 'Izin', data: dataKeg.map(k => k.izin), backgroundColor: '#eab308' },
+                                { label: 'Sakit', data: dataKeg.map(k => k.sakit), backgroundColor: '#0284c7' },
+                                { label: 'Alpa', data: dataKeg.map(k => k.alpa), backgroundColor: '#dc2626' }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+                        }
+                    });
+                }
+
+                const ctxDaerah = document.getElementById('chartKehadiranDaerah');
+                if (ctxDaerah) {
+                    new Chart(ctxDaerah, {
+                        type: 'doughnut',
+                        data: {
+                            labels: dataDaerah.map(d => d.daerah),
+                            datasets: [{
+                                label: 'Total Hadir',
+                                data: dataDaerah.map(d => d.hadir),
+                                backgroundColor: ['#0ea5e9', '#d6b88d', '#22c55e', '#8b5cf6', '#f97316', '#eab308', '#ec4899', '#64748b']
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false
+                        }
+                    });
+                }
+            }
+
+            const filterInput = document.getElementById('filterRekapAnggotaInput');
+            if (filterInput) {
+                filterInput.addEventListener('input', function() {
+                    const q = this.value.toLowerCase().trim();
+                    document.querySelectorAll('.baris-rekap-anggota').forEach(tr => {
+                        const hay = tr.getAttribute('data-search') || '';
+                        tr.style.display = (!q || hay.includes(q)) ? '' : 'none';
+                    });
+                });
+            }
+        })();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

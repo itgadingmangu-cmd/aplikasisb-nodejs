@@ -1,0 +1,1496 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daftar Anggota & Struktur - <%= pengaturan.nama_aplikasi %></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075); }
+        .badge-daerah-MUHAJIR { background-color: #ec4899; color: #fff; }
+        .badge-daerah-KOTA { background-color: #0ea5e9; color: #fff; }
+        .badge-daerah-TIMUR { background-color: #22c55e; color: #fff; }
+        .badge-daerah-BARAT { background-color: #d6b88d; color: #1f2937; }
+        .badge-daerah-SELATAN { background-color: #f97316; color: #fff; }
+        .badge-daerah-KESAMBEN { background-color: #eab308; color: #1f2937; }
+        .badge-daerah-UTARA { background-color: #8b5cf6; color: #fff; }
+        .badge-daerah-DEFAULT { background-color: #64748b; color: #fff; }
+        .table-anggota th { white-space: nowrap; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.3px; }
+        .table-anggota td { font-size: 0.85rem; vertical-align: middle; }
+        .stat-card-link { text-decoration: none; transition: transform 0.15s ease; display: block; }
+        .stat-card-link:hover { transform: translateY(-2px); }
+        .avatar-anggota-thumb {
+            width: 40px;
+            height: 40px;
+            object-fit: cover;
+            border-radius: 50%;
+            border: 2px solid #e2e8f0;
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        .avatar-anggota-thumb:hover { transform: scale(1.12); }
+        .avatar-anggota-fallback {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #e2e8f0;
+            color: #475569;
+            font-weight: 700;
+            font-size: 0.85rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .foto-preview-box {
+            width: 78px;
+            height: 78px;
+            border-radius: 10px;
+            border: 2px dashed #cbd5e1;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #f8fafc;
+        }
+        .foto-preview-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body>
+    <div class="d-flex flex-column flex-lg-row min-vh-100">
+        <%- include('partials/sidebar') %>
+
+        <div class="flex-grow-1 p-3 p-md-4">
+            <div class="container-fluid px-0">
+
+                <!-- Header -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                    <div>
+                        <div class="small text-primary fw-semibold mb-1"><i class="fas fa-users-cog me-1"></i> Manajemen Anggota</div>
+                        <h2 class="fw-bold text-dark mb-1">
+                            <i class="fas fa-address-book text-primary me-2"></i>Data Anggota
+                        </h2>
+                        <p class="text-muted mb-0">
+                            <% if (access && access.isCentral) { %>
+                                Mode Terpusat (<strong>Admin & Sekretaris</strong>) — Mengelola seluruh Pembina, Ketua, Wakil, Sekretaris, Bendahara, Bidang, dan Anggota.
+                            <% } else { %>
+                                Mode Bidang — Menampilkan & mengelola anggota khusus sesuai bidang Anda.
+                            <% } %>
+                        </p>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <% if (access && access.isCentral) { %>
+                            <a href="/lembaga-admin/anggota/smartcard" class="btn btn-outline-primary fw-semibold shadow-sm">
+                                <i class="fas fa-id-card me-1"></i> Smartcard
+                            </a>
+                        <% } %>
+                        <a href="/lembaga-admin/anggota/presensi" class="btn btn-outline-dark fw-semibold shadow-sm">
+                            <i class="fas fa-qrcode me-1"></i> Presensi
+                        </a>
+                        <% if (access && access.isCentral) { %>
+                            <a href="/lembaga-admin/anggota/cetak-daftar-hadir" class="btn btn-outline-secondary fw-semibold shadow-sm">
+                                <i class="fas fa-print me-1"></i> Cetak Daftar Hadir
+                            </a>
+                        <% } %>
+                        <% if (access && access.isCentral) { %>
+                            <a href="/lembaga-admin/anggota/export-excel?q=<%= encodeURIComponent(qFilter || '') %>&daerah=<%= encodeURIComponent(daerahFilter || 'all') %>&unsur=<%= encodeURIComponent(unsurFilter || 'all') %>&bidangId=<%= encodeURIComponent(bidangFilter || 'all') %>" class="btn btn-success fw-semibold shadow-sm" id="btnExportExcelTop">
+                                <i class="fas fa-file-excel me-1"></i> Export Excel
+                            </a>
+                            <button type="button" class="btn btn-outline-success fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalImportExcel">
+                                <i class="fas fa-file-upload me-1"></i> Import Excel
+                            </button>
+                        <% } %>
+                        <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                            <% if (access.isCentral && access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
+                                <button type="button" class="btn btn-warning fw-bold shadow-sm" id="btnOpenModalPcPacBaru">
+                                    <i class="fas fa-sitemap me-1"></i> Entri Kesatuan PC & PAC
+                                </button>
+                            <% } %>
+                            <button type="button" class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalTambahAnggota">
+                                <i class="fas fa-user-plus me-1"></i> Tambah Anggota
+                            </button>
+                        <% } %>
+                    </div>
+                </div>
+
+                <% if (typeof success_msg !== 'undefined' && success_msg) { %>
+                    <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-check-circle me-2"></i> <%= success_msg %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+                <% if (typeof error_msg !== 'undefined' && error_msg) { %>
+                    <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-exclamation-triangle me-2"></i> <%= error_msg %>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+
+                <!-- Kartu Ringkasan (Terpusat vs Khusus Bidang) -->
+                <% if (access && access.isCentral) { %>
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-2">
+                            <a href="/lembaga-admin/anggota?unsur=all" class="stat-card-link">
+                                <div class="card p-3 bg-white border-start border-4 border-primary h-100">
+                                    <div class="text-muted small">Total Terdaftar</div>
+                                    <div class="fs-4 fw-bold text-primary"><%= ringkasan.total %></div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <a href="/lembaga-admin/anggota?unsur=Pembina" class="stat-card-link">
+                                <div class="card p-3 bg-white border-start border-4 border-dark h-100">
+                                    <div class="text-muted small">Dewan Pembina</div>
+                                    <div class="fs-4 fw-bold text-dark"><%= ringkasan.pembina %></div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <a href="/lembaga-admin/anggota?unsur=Ketua" class="stat-card-link">
+                                <div class="card p-3 bg-white border-start border-4 border-warning h-100">
+                                    <div class="text-muted small">Ketua & Wakil</div>
+                                    <div class="fs-4 fw-bold text-warning-emphasis"><%= ringkasan.pimpinan %></div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <a href="/lembaga-admin/anggota?unsur=Sekretaris" class="stat-card-link">
+                                <div class="card p-3 bg-white border-start border-4 border-info h-100">
+                                    <div class="text-muted small">Sekretaris & Bendahara</div>
+                                    <div class="fs-4 fw-bold text-info-emphasis"><%= ringkasan.sekben %></div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <a href="/lembaga-admin/anggota?unsur=Bidang" class="stat-card-link">
+                                <div class="card p-3 bg-white border-start border-4 border-success h-100">
+                                    <div class="text-muted small">Pengurus Bidang</div>
+                                    <div class="fs-4 fw-bold text-success"><%= ringkasan.bidang %></div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <a href="/lembaga-admin/anggota?unsur=Anggota" class="stat-card-link">
+                                <div class="card p-3 bg-white border-start border-4 border-secondary h-100">
+                                    <div class="text-muted small">Anggota</div>
+                                    <div class="fs-4 fw-bold text-secondary"><%= ringkasan.anggota %></div>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                <% } else { %>
+                    <% const bidangAktifObj = (semuaBidang || []).find(b => Number(b.id) === Number(access.lockedBidangId)); %>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <div class="card p-3 bg-white border-start border-4 border-primary h-100">
+                                <div class="text-muted small">Total Anggota Bidang</div>
+                                <div class="fs-3 fw-bold text-primary"><%= ringkasan.total %> <span class="fs-6 fw-normal text-muted">Orang</span></div>
+                            </div>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="card p-3 bg-white border-start border-4 border-success h-100 d-flex flex-column justify-content-center">
+                                <div class="text-muted small">Unit Bidang Terkunci</div>
+                                <div class="fw-bold text-dark fs-6">
+                                    <i class="fas fa-layer-group text-success me-1"></i>
+                                    <%= (userSession && userSession.nama_bidang) || (bidangAktifObj && bidangAktifObj.nama_bidang) || 'Bidang Anda' %>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <% } %>
+
+                <!-- Filter Nama, Daerah, Unsur, Bidang (dan Status KTA khusus Senkom) -->
+                <div class="card p-3 bg-white mb-4">
+                    <form method="GET" action="/lembaga-admin/anggota" class="row g-2 align-items-end">
+                        <div class="<%= isSenkom ? 'col-md-3' : 'col-md-4' %>">
+                            <label class="form-label small fw-bold mb-1">
+                                <%= isSenkom ? 'Cari Nama / No. KTA / NIK / Callsign / HP' : 'Cari Nama / NIK / No. HP / Alamat' %>
+                            </label>
+                            <input type="text" name="q" class="form-control form-control-sm" value="<%= qFilter || '' %>" placeholder="<%= isSenkom ? 'Ketik nama, KTA-..., NIK, callsign...' : 'Ketik nama, NIK, no. HP, alamat...' %>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Pilih Daerah</label>
+                            <select name="daerah" class="form-select form-select-sm">
+                                <option value="all" <%= daerahFilter === 'all' ? 'selected' : '' %>>Semua Daerah</option>
+                                <% (daftarDaerah || []).forEach(d => { %>
+                                    <option value="<%= d %>" <%= daerahFilter === d ? 'selected' : '' %>><%= d %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <% if (access && access.isCentral) { %>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Unsur / Struktur</label>
+                                <select name="unsur" class="form-select form-select-sm">
+                                    <option value="all" <%= unsurFilter === 'all' ? 'selected' : '' %>>Semua Unsur</option>
+                                    <% (unsurOptions || []).forEach(u => { %>
+                                        <option value="<%= u %>" <%= unsurFilter === u ? 'selected' : '' %>><%= u %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                        <% } %>
+                        <% if (access && access.lockedBidangId === null) { %>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Bidang</label>
+                                <select name="bidangId" class="form-select form-select-sm">
+                                    <option value="all" <%= bidangFilter === 'all' ? 'selected' : '' %>>Semua Bidang</option>
+                                    <option value="none" <%= bidangFilter === 'none' ? 'selected' : '' %>>-- Non-Bidang / Umum --</option>
+                                    <% (semuaBidang || []).forEach(b => { %>
+                                        <option value="<%= b.id %>" <%= String(bidangFilter) === String(b.id) ? 'selected' : '' %>><%= b.nama_bidang %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                        <% } %>
+                        <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Tingkat Struktur</label>
+                                <select name="tingkat" class="form-select form-select-sm">
+                                    <option value="all" <%= tingkatFilter === 'all' ? 'selected' : '' %>>Semua (DPD/PC/PAC)</option>
+                                    <option value="DPD" <%= tingkatFilter === 'DPD' ? 'selected' : '' %>>DPD Kabupaten</option>
+                                    <option value="PC_PAC" <%= tingkatFilter === 'PC_PAC' ? 'selected' : '' %>>Kesatuan PC & PAC</option>
+                                    <option value="PC" <%= tingkatFilter === 'PC' ? 'selected' : '' %>>PC (Kecamatan)</option>
+                                    <option value="PAC" <%= tingkatFilter === 'PAC' ? 'selected' : '' %>>PAC (Desa/Kel.)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Pilih PC (Kecamatan)</label>
+                                <select name="pc" class="form-select form-select-sm">
+                                    <option value="all" <%= pcFilter === 'all' ? 'selected' : '' %>>Semua PC</option>
+                                    <% (daftarPc || []).forEach(p => { %>
+                                        <option value="<%= p %>" <%= pcFilter === p ? 'selected' : '' %>>PC <%= p %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                        <% } %>
+                        <% if (isSenkom) { %>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold mb-1">Status KTA</label>
+                                <select name="ktaStatus" class="form-select form-select-sm">
+                                    <option value="all" <%= ktaStatusFilter === 'all' ? 'selected' : '' %>>Semua Status KTA</option>
+                                    <option value="aktif" <%= ktaStatusFilter === 'aktif' ? 'selected' : '' %>>KTA Aktif</option>
+                                    <option value="segera_habis" <%= ktaStatusFilter === 'segera_habis' ? 'selected' : '' %>>Segera Habis (≤30 hr)</option>
+                                    <option value="kedaluwarsa" <%= ktaStatusFilter === 'kedaluwarsa' ? 'selected' : '' %>>Kedaluwarsa</option>
+                                    <option value="kosong" <%= ktaStatusFilter === 'kosong' ? 'selected' : '' %>>Belum Ada KTA</option>
+                                </select>
+                            </div>
+                        <% } %>
+                        <div class="<%= isSenkom ? 'col-md-1' : 'col-md-2' %> d-flex gap-1">
+                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold" title="Filter">
+                                <i class="fas fa-filter"></i><%= isSenkom ? '' : ' Filter' %>
+                            </button>
+                            <a href="/lembaga-admin/anggota" class="btn btn-outline-secondary btn-sm" title="Reset">Reset</a>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Toolbar Checklist Massal -->
+                <div class="card p-3 bg-primary bg-opacity-10 border border-primary mb-3 d-none" id="bulkActionBar">
+                    <form action="/lembaga-admin/anggota/bulk-action" method="POST" id="formBulkAction" class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <input type="hidden" name="selected_ids" id="bulkSelectedIds" value="">
+                        <div class="fw-bold text-primary">
+                            <i class="fas fa-check-square me-1"></i> <span id="jumlahTercentangLabel">0</span> data anggota dipilih (checklist)
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <% if (access && access.isCentral) { %>
+                                <button type="button" class="btn btn-sm btn-success fw-semibold" id="btnExportTercentang">
+                                    <i class="fas fa-file-excel me-1"></i> Export Tercentang
+                                </button>
+                            <% } %>
+
+                            <% if (access && !access.isReadOnly && access.lockedBidangId === null) { %>
+                                <div class="input-group input-group-sm" style="width: auto;">
+                                    <select name="bulk_bidangId" class="form-select form-select-sm">
+                                        <option value="none">-- Non-Bidang --</option>
+                                        <% (semuaBidang || []).forEach(b => { %>
+                                            <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                                        <% }) %>
+                                    </select>
+                                    <button type="submit" name="bulk_type" value="set_bidang" class="btn btn-outline-primary fw-semibold">Set Bidang</button>
+                                </div>
+                            <% } %>
+
+                            <% if (access && !access.isReadOnly && access.lockedBidangId !== -1) { %>
+                                <div class="input-group input-group-sm" style="width: auto;">
+                                    <input type="text" name="bulk_daerah" list="datalistDaerah" class="form-control form-control-sm" placeholder="Daerah..." style="width: 120px;">
+                                    <button type="submit" name="bulk_type" value="set_daerah" class="btn btn-outline-dark fw-semibold">Set Daerah</button>
+                                </div>
+
+                                <button type="submit" name="bulk_type" value="hapus" class="btn btn-sm btn-danger fw-semibold" onclick="return confirm('Yakin ingin menghapus seluruh data anggota yang dicentang?');">
+                                    <i class="fas fa-trash-alt me-1"></i> Hapus Tercentang
+                                </button>
+                            <% } %>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Tabel Utama Daftar Anggota -->
+                <% const canModifyRows = access && !access.isReadOnly && access.lockedBidangId !== -1; %>
+                <% const totalTableCols = (isSenkom ? 14 : 11) + (canModifyRows ? 1 : 0); %>
+                <div class="card bg-white overflow-hidden">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0 fw-bold text-dark">
+                            <i class="fas fa-users text-primary me-2"></i>Data Anggota (<%= daftarAnggota.length %> ditampilkan)
+                        </h6>
+                        <span class="text-muted small">Klik foto untuk memperbesar • Centang baris untuk aksi massal</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover table-anggota mb-0">
+                            <thead class="table-dark">
+                                <tr class="text-center">
+                                    <th style="width: 36px;">
+                                        <input type="checkbox" class="form-check-input" id="checkAllAnggota" title="Pilih Semua">
+                                    </th>
+                                    <th>NO</th>
+                                    <th>FOTO</th>
+                                    <th class="text-start">NAMA</th>
+                                    <% if (isSenkom) { %>
+                                        <th class="text-start">NO. KTA & MASA BERLAKU</th>
+                                    <% } %>
+                                    <th>DAERAH</th>
+                                    <th>NIK</th>
+                                    <th class="text-start">TEMPAT, TGL LAHIR & UMUR</th>
+                                    <th>GOL DARAH</th>
+                                    <th class="text-start">JABATAN & BIDANG</th>
+                                    <% if (isSenkom) { %>
+                                        <th>CALLSIGN</th>
+                                        <th>CALLSIGNNAS</th>
+                                    <% } %>
+                                    <th>NO. TELP/HP</th>
+                                    <th class="text-start">ALAMAT</th>
+                                    <% if (canModifyRows) { %>
+                                        <th style="width: 90px;">AKSI</th>
+                                    <% } %>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!daftarAnggota || daftarAnggota.length === 0) { %>
+                                    <tr>
+                                        <td colspan="<%= totalTableCols %>" class="text-center py-5 text-muted">
+                                            <i class="fas fa-users-slash fa-2x mb-2 d-block opacity-50"></i>
+                                            Belum ada data anggota pada filter atau bidang ini.
+                                        </td>
+                                    </tr>
+                                <% } else { %>
+                                    <% const daerahKnown = ['MUHAJIR', 'KOTA', 'TIMUR', 'BARAT', 'SELATAN', 'KESAMBEN', 'UTARA']; %>
+                                    <% daftarAnggota.forEach((item, idx) => { %>
+                                        <% const dUpper = String(item.korda || '').trim().toUpperCase(); %>
+                                        <% const dClass = daerahKnown.includes(dUpper) ? ('badge-daerah-' + dUpper) : 'badge-daerah-DEFAULT'; %>
+                                        <% const inisialNama = String(item.nama_lengkap || 'A').trim().split(/\s+/).slice(0, 2).map(s => s.charAt(0).toUpperCase()).join(''); %>
+                                        <tr>
+                                            <td class="text-center">
+                                                <input type="checkbox" class="form-check-input row-check-anggota" value="<%= item.id %>">
+                                            </td>
+                                            <td class="text-center fw-semibold"><%= item.no_anggota || (idx + 1) %></td>
+                                            <td class="text-center">
+                                                <% if (item.foto) { %>
+                                                    <img
+                                                        src="/uploads/anggota/<%= item.foto %>"
+                                                        alt="Foto <%= item.nama_lengkap %>"
+                                                        class="avatar-anggota-thumb btn-preview-foto"
+                                                        data-src="/uploads/anggota/<%= item.foto %>"
+                                                        data-nama="<%= item.nama_lengkap %>"
+                                                        onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';"
+                                                    >
+                                                    <span class="avatar-anggota-fallback" style="display:none;"><%= inisialNama %></span>
+                                                <% } else { %>
+                                                    <span class="avatar-anggota-fallback"><%= inisialNama %></span>
+                                                <% } %>
+                                            </td>
+                                            <td class="fw-bold text-dark" style="min-width: 190px;">
+                                                <div><%= item.nama_lengkap %></div>
+                                                <% if (item.nfc_id) { %>
+                                                    <span class="badge bg-info bg-opacity-10 text-info-emphasis border border-info-subtle font-monospace mt-1" style="font-size: 10px;" title="ID Kartu NFC Terdaftar">
+                                                        <i class="fas fa-wifi me-1"></i>NFC: <%= item.nfc_id %>
+                                                    </span>
+                                                <% } %>
+                                            </td>
+                                            <% if (isSenkom) { %>
+                                                <td style="min-width: 195px;">
+                                                    <% if (item.no_kta) { %>
+                                                        <div class="font-monospace fw-bold text-dark"><%= item.no_kta %></div>
+                                                    <% } else { %>
+                                                        <div class="text-muted small fst-italic">Belum ada No. KTA</div>
+                                                    <% } %>
+                                                    <% if (item.ktaInfo && (item.ktaInfo.mulaiTampil || item.ktaInfo.berakhirTampil)) { %>
+                                                        <div class="small text-muted mt-1" style="font-size: 11px;">
+                                                            <%= item.ktaInfo.mulaiTampil || '?' %> s/d <%= item.ktaInfo.berakhirTampil || '?' %>
+                                                        </div>
+                                                    <% } %>
+                                                    <% if (item.ktaInfo && item.ktaInfo.code !== 'kosong') { %>
+                                                        <span class="badge <%= item.ktaInfo.badgeClass %> mt-1" style="font-size: 10px;"><%= item.ktaInfo.label %></span>
+                                                    <% } %>
+                                                </td>
+                                            <% } %>
+                                            <td class="text-center">
+                                                <% if (dUpper) { %>
+                                                    <span class="badge <%= dClass %> px-2 py-1"><%= dUpper %></span>
+                                                <% } else { %>
+                                                    <span class="text-muted">-</span>
+                                                <% } %>
+                                            </td>
+                                            <td class="text-center font-monospace"><%= item.nik || '-' %></td>
+                                            <td style="min-width: 185px;">
+                                                <div>
+                                                    <%= item.tempat_lahir || '-' %><%= item.tanggalLahirTampil ? (', ' + item.tanggalLahirTampil) : '' %>
+                                                </div>
+                                                <% if (item.umurHitung !== null && item.umurHitung !== undefined) { %>
+                                                    <span class="badge bg-info bg-opacity-10 text-info-emphasis border border-info-subtle mt-1" style="font-size: 11px;">
+                                                        <i class="fas fa-birthday-cake me-1"></i><%= item.umurHitung %> Tahun
+                                                    </span>
+                                                <% } %>
+                                            </td>
+                                            <td class="text-center fw-bold"><%= item.golongan_darah || '-' %></td>
+                                            <td style="min-width: 210px;">
+                                                <div class="fw-semibold text-dark"><%= item.jabatan || item.unsur %></div>
+                                                <div class="d-flex flex-wrap gap-1 mt-1">
+                                                    <span class="badge bg-secondary bg-opacity-75" style="font-size: 10px;"><%= item.unsur %></span>
+                                                    <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii && item.tingkat_struktur && item.tingkat_struktur !== 'DPD') { %>
+                                                        <span class="badge bg-warning text-dark" style="font-size: 10px;">
+                                                            <%= item.tingkat_struktur === 'PAC' ? ('PC ' + (item.nama_pc || '') + ' • PAC ' + (item.nama_pac || '')) : ('PC ' + (item.nama_pc || '')) %>
+                                                        </span>
+                                                    <% } %>
+                                                    <% if (item.Bidang) { %>
+                                                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle" style="font-size: 10px;"><%= item.Bidang.nama_bidang %></span>
+                                                    <% } %>
+                                                </div>
+                                            </td>
+                                            <% if (isSenkom) { %>
+                                                <td class="text-center fw-semibold"><%= item.callsign || '-' %></td>
+                                                <td class="text-center font-monospace fw-bold text-primary"><%= item.callsign_nas || '-' %></td>
+                                            <% } %>
+                                            <td class="text-center text-nowrap"><%= item.no_hp || '-' %></td>
+                                            <td style="min-width: 230px;"><%= item.alamat || '-' %></td>
+                                            <% if (canModifyRows) { %>
+                                                <td class="text-center text-nowrap">
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-outline-warning btn-sm btn-edit-anggota"
+                                                        title="Edit Anggota"
+                                                        data-id="<%= item.id %>"
+                                                        data-no="<%= item.no_anggota || '' %>"
+                                                        data-nfcid="<%= item.nfc_id || '' %>"
+                                                        data-nokta="<%= item.no_kta || '' %>"
+                                                        data-ktamulai="<%= item.kta_tanggal_mulai || '' %>"
+                                                        data-ktaberakhir="<%= item.kta_tanggal_berakhir || '' %>"
+                                                        data-nama="<%= item.nama_lengkap %>"
+                                                        data-foto="<%= item.foto || '' %>"
+                                                        data-daerah="<%= item.korda || '' %>"
+                                                        data-nik="<%= item.nik || '' %>"
+                                                        data-tempat="<%= item.tempat_lahir || '' %>"
+                                                        data-tanggal="<%= item.tanggal_lahir || '' %>"
+                                                        data-goldarah="<%= item.golongan_darah || '' %>"
+                                                        data-unsur="<%= item.unsur || 'Anggota' %>"
+                                                        data-jabatan="<%= item.jabatan || '' %>"
+                                                        data-bidangid="<%= item.bidangId || '' %>"
+                                                        data-tingkat="<%= item.tingkat_struktur || 'DPD' %>"
+                                                        data-pc="<%= item.nama_pc || '' %>"
+                                                        data-pac="<%= item.nama_pac || '' %>"
+                                                        data-urutpac="<%= item.urutan_pac || 0 %>"
+                                                        data-callsign="<%= item.callsign || '' %>"
+                                                        data-callsignnas="<%= item.callsign_nas || '' %>"
+                                                        data-nohp="<%= item.no_hp || '' %>"
+                                                        data-alamat="<%= item.alamat || '' %>"
+                                                    >
+                                                        <i class="fas fa-edit"></i>
+                                                    </button>
+                                                    <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii && item.nama_pc && (item.tingkat_struktur === 'PC' || item.tingkat_struktur === 'PAC')) { %>
+                                                        <button type="button" class="btn btn-outline-primary btn-sm btn-edit-kesatuan-pc" data-pc="<%= item.nama_pc %>" title="Edit Kesatuan PC <%= item.nama_pc %> & PAC di Bawahnya">
+                                                            <i class="fas fa-sitemap"></i>
+                                                        </button>
+                                                    <% } %>
+                                                    <form action="/lembaga-admin/anggota/hapus/<%= item.id %>" method="POST" class="d-inline" data-nama="<%= item.nama_lengkap %>" onsubmit="return confirm('Hapus data anggota ' + JSON.stringify(this.dataset.nama) + '?');">
+                                                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus">
+                                                            <i class="fas fa-trash-alt"></i>
+                                                        </button>
+                                                    </form>
+                                                </td>
+                                            <% } %>
+                                        </tr>
+                                    <% }) %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <datalist id="datalistDaerah">
+        <% (daftarDaerah || []).forEach(d => { %>
+            <option value="<%= d %>">
+        <% }) %>
+    </datalist>
+
+    <!-- Modal Perbesar Foto Anggota -->
+    <div class="modal fade" id="modalPreviewFotoAnggota" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title fw-bold text-truncate" id="previewFotoJudul">Foto Anggota</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body text-center p-3">
+                    <img src="" id="previewFotoImgLarge" alt="Foto Anggota" class="img-fluid rounded shadow-sm">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <% if (canModifyRows) { %>
+        <!-- Modal Tambah Anggota -->
+        <div class="modal fade" id="modalTambahAnggota" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <form action="/lembaga-admin/anggota/tambah" method="POST" enctype="multipart/form-data" class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title"><i class="fas fa-user-plus me-2"></i>Tambah Data Anggota</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <!-- Upload Foto + Preview (Maks 100 KB / 102.40 Kb) -->
+                            <div class="col-12">
+                                <div class="p-2 px-3 rounded border bg-light d-flex align-items-center gap-3">
+                                    <div class="foto-preview-box" id="tambahFotoPreviewBox">
+                                        <i class="fas fa-user text-secondary fs-3"></i>
+                                    </div>
+                                    <div class="flex-grow-1">
+                                        <label class="form-label small fw-bold mb-1">Upload Foto Anggota <span class="text-muted fw-normal">(Opsional, Maks. 100 KB / 102.40 Kb)</span></label>
+                                        <input type="file" name="foto_anggota" id="tambahFotoInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control form-control-sm">
+                                        <div class="text-danger small fw-semibold mt-1 d-none" id="tambahFotoError"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">NO Anggota</label>
+                                <input type="text" name="no_anggota" class="form-control form-control-sm" placeholder="162">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">DAERAH</label>
+                                <input type="text" name="daerah" list="datalistDaerah" class="form-control form-control-sm text-uppercase" placeholder="KOTA / BARAT / MUHAJIR...">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">NIK</label>
+                                <input type="text" name="nik" class="form-control form-control-sm font-monospace" placeholder="16 digit NIK">
+                            </div>
+
+                            <div class="col-md-7">
+                                <label class="form-label small fw-bold">NAMA LENGKAP <span class="text-danger">*</span></label>
+                                <input type="text" name="nama_lengkap" class="form-control form-control-sm" required placeholder="Nama lengkap beserta gelar">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold">ID Kartu NFC <span class="text-muted fw-normal">(Opsional)</span></label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="nfc_id" id="tambahNfcIdInput" class="form-control font-monospace text-uppercase" placeholder="Tap kartu NFC / ketik UID">
+                                    <button type="button" class="btn btn-outline-info btn-web-nfc-fill" data-target="tambahNfcIdInput" title="Baca NFC lewat HP Android">
+                                        <i class="fas fa-wifi"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <% if (isSenkom) { %>
+                                <!-- Blok Nomor KTA & Masa Berlaku (KHUSUS LEMBAGA SENKOM) -->
+                                <div class="col-12">
+                                    <div class="p-2 px-3 rounded border border-primary-subtle bg-primary bg-opacity-10">
+                                        <div class="small fw-bold text-primary mb-2">
+                                            <i class="fas fa-id-card me-1"></i> Kartu Tanda Anggota (KTA) Senkom <span class="text-muted fw-normal">(Opsional)</span>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Nomor KTA</label>
+                                                <input type="text" name="no_kta" class="form-control form-control-sm font-monospace text-uppercase" placeholder="Contoh: KTA-00234-16">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Tanggal Mulai</label>
+                                                <input type="date" name="kta_tanggal_mulai" id="tambahKtaMulai" class="form-control form-control-sm">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Tanggal Berakhir</label>
+                                                <input type="date" name="kta_tanggal_berakhir" id="tambahKtaBerakhir" class="form-control form-control-sm">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            <% } %>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Tempat Lahir</label>
+                                <input type="text" name="tempat_lahir" class="form-control form-control-sm" placeholder="Jombang">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">Tanggal Lahir</label>
+                                <input type="date" name="tanggal_lahir" id="tambahTanggalLahir" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold">Umur (Otomatis)</label>
+                                <input type="text" id="tambahUmurOtomatis" class="form-control form-control-sm bg-light fw-bold text-primary text-center" readonly placeholder="-">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">Golongan Darah</label>
+                                <select name="golongan_darah" class="form-select form-select-sm">
+                                    <option value="">-- Pilih --</option>
+                                    <option value="A">A</option>
+                                    <option value="B">B</option>
+                                    <option value="AB">AB</option>
+                                    <option value="O">O</option>
+                                    <option value="-">-</option>
+                                </select>
+                            </div>
+
+                            <% if (access.lockedBidangId === null) { %>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Unsur Struktur</label>
+                                    <select name="unsur" class="form-select form-select-sm">
+                                        <% (unsurOptions || []).forEach(u => { %>
+                                            <option value="<%= u %>" <%= u === 'Anggota' ? 'selected' : '' %>><%= u %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Detail Jabatan</label>
+                                    <input type="text" name="jabatan" class="form-control form-control-sm" placeholder="Contoh: Ketua Dewan Pembina / Anggota">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Penugasan Bidang</label>
+                                    <select name="bidangId" class="form-select form-select-sm">
+                                        <option value="">-- Non-Bidang / Umum --</option>
+                                        <% (semuaBidang || []).forEach(b => { %>
+                                            <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                            <% } else { %>
+                                <div class="col-md-12">
+                                    <label class="form-label small fw-bold">Detail Jabatan di Bidang</label>
+                                    <input type="text" name="jabatan" class="form-control form-control-sm" value="Anggota Bidang" placeholder="Ketua Bidang / Anggota Bidang">
+                                </div>
+                            <% } %>
+
+                            <% if (isSenkom) { %>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Callsign</label>
+                                    <input type="text" name="callsign" class="form-control form-control-sm" placeholder="03.115">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Callsignnas</label>
+                                    <input type="text" name="callsign_nas" class="form-control form-control-sm text-uppercase" placeholder="S16ACY">
+                                </div>
+                            <% } %>
+                            <div class="<%= isSenkom ? 'col-md-4' : 'col-md-12' %>">
+                                <label class="form-label small fw-bold">No. Telp / HP</label>
+                                <input type="text" name="no_hp" class="form-control form-control-sm" placeholder="0812xxxxxxxx">
+                            </div>
+
+                            <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold">Tingkat Struktur</label>
+                                    <select name="tingkat_struktur" class="form-select form-select-sm">
+                                        <option value="DPD" selected>DPD Kabupaten</option>
+                                        <option value="PC">PC (Kecamatan)</option>
+                                        <option value="PAC">PAC (Desa/Kel.)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Nama PC (Kecamatan)</label>
+                                    <input type="text" name="nama_pc" list="datalistPcLdii" class="form-control form-control-sm text-uppercase" placeholder="Contoh: PERAK">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold">Nama PAC (Desa)</label>
+                                    <input type="text" name="nama_pac" class="form-control form-control-sm text-uppercase" placeholder="Contoh: GLAGAHAN">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold">Urut PAC</label>
+                                    <input type="number" name="urutan_pac" class="form-control form-control-sm" min="0" value="0">
+                                </div>
+                            <% } %>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">Alamat Lengkap</label>
+                                <textarea name="alamat" class="form-control form-control-sm" rows="2" placeholder="Dsn. ... Ds. ... Kec. ... Kab. ..."></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary btn-sm fw-bold px-4"><i class="fas fa-save me-1"></i> Simpan Anggota</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal Edit Anggota -->
+        <div class="modal fade" id="modalEditAnggota" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <form action="" method="POST" enctype="multipart/form-data" id="formEditAnggota" class="modal-content">
+                    <div class="modal-header bg-warning text-dark">
+                        <h5 class="modal-title fw-bold"><i class="fas fa-edit me-2"></i>Edit Data Anggota</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3">
+                            <!-- Foto Anggota pada Modal Edit -->
+                            <div class="col-12">
+                                <div class="p-2 px-3 rounded border bg-light d-flex align-items-center gap-3">
+                                    <div class="foto-preview-box" id="editFotoPreviewBox">
+                                        <i class="fas fa-user text-secondary fs-3"></i>
+                                    </div>
+                                    <div class="flex-grow-1">
+                                        <label class="form-label small fw-bold mb-1">Ganti Foto Anggota <span class="text-muted fw-normal">(Opsional, Maks. 100 KB / 102.40 Kb)</span></label>
+                                        <input type="file" name="foto_anggota" id="editFotoInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control form-control-sm">
+                                        <div class="form-check mt-1 d-none" id="editHapusFotoWrapper">
+                                            <input class="form-check-input" type="checkbox" name="hapus_foto" value="1" id="editHapusFotoCheck">
+                                            <label class="form-check-label small text-danger" for="editHapusFotoCheck">Hapus foto saat ini</label>
+                                        </div>
+                                        <div class="text-danger small fw-semibold mt-1 d-none" id="editFotoError"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">NO Anggota</label>
+                                <input type="text" name="no_anggota" id="editNo" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">DAERAH</label>
+                                <input type="text" name="daerah" id="editDaerah" list="datalistDaerah" class="form-control form-control-sm text-uppercase">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">NIK</label>
+                                <input type="text" name="nik" id="editNik" class="form-control form-control-sm font-monospace">
+                            </div>
+
+                            <div class="col-md-7">
+                                <label class="form-label small fw-bold">NAMA LENGKAP <span class="text-danger">*</span></label>
+                                <input type="text" name="nama_lengkap" id="editNama" class="form-control form-control-sm" required>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold">ID Kartu NFC <span class="text-muted fw-normal">(Opsional / Cetak Ulang)</span></label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="nfc_id" id="editNfcIdInput" class="form-control font-monospace text-uppercase" placeholder="Tap kartu NFC baru">
+                                    <button type="button" class="btn btn-outline-info btn-web-nfc-fill" data-target="editNfcIdInput" title="Baca NFC lewat HP Android">
+                                        <i class="fas fa-wifi"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <% if (isSenkom) { %>
+                                <!-- Blok Nomor KTA & Masa Berlaku (KHUSUS LEMBAGA SENKOM) -->
+                                <div class="col-12">
+                                    <div class="p-2 px-3 rounded border border-primary-subtle bg-primary bg-opacity-10">
+                                        <div class="small fw-bold text-primary mb-2">
+                                            <i class="fas fa-id-card me-1"></i> Kartu Tanda Anggota (KTA) Senkom <span class="text-muted fw-normal">(Opsional)</span>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Nomor KTA</label>
+                                                <input type="text" name="no_kta" id="editNoKta" class="form-control form-control-sm font-monospace text-uppercase" placeholder="Contoh: KTA-00234-16">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Tanggal Mulai</label>
+                                                <input type="date" name="kta_tanggal_mulai" id="editKtaMulai" class="form-control form-control-sm">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Tanggal Berakhir</label>
+                                                <input type="date" name="kta_tanggal_berakhir" id="editKtaBerakhir" class="form-control form-control-sm">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            <% } %>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">Tempat Lahir</label>
+                                <input type="text" name="tempat_lahir" id="editTempat" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">Tanggal Lahir</label>
+                                <input type="date" name="tanggal_lahir" id="editTanggal" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-bold">Umur (Otomatis)</label>
+                                <input type="text" id="editUmurOtomatis" class="form-control form-control-sm bg-light fw-bold text-primary text-center" readonly placeholder="-">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">Golongan Darah</label>
+                                <select name="golongan_darah" id="editGolDarah" class="form-select form-select-sm">
+                                    <option value="">-- Pilih --</option>
+                                    <option value="A">A</option>
+                                    <option value="B">B</option>
+                                    <option value="AB">AB</option>
+                                    <option value="O">O</option>
+                                    <option value="-">-</option>
+                                </select>
+                            </div>
+
+                            <% if (access.lockedBidangId === null) { %>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Unsur Struktur</label>
+                                    <select name="unsur" id="editUnsur" class="form-select form-select-sm">
+                                        <% (unsurOptions || []).forEach(u => { %>
+                                            <option value="<%= u %>"><%= u %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Detail Jabatan</label>
+                                    <input type="text" name="jabatan" id="editJabatan" class="form-control form-control-sm">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Penugasan Bidang</label>
+                                    <select name="bidangId" id="editBidangId" class="form-select form-select-sm">
+                                        <option value="none">-- Non-Bidang / Umum --</option>
+                                        <% (semuaBidang || []).forEach(b => { %>
+                                            <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                            <% } else { %>
+                                <div class="col-md-12">
+                                    <label class="form-label small fw-bold">Detail Jabatan di Bidang</label>
+                                    <input type="text" name="jabatan" id="editJabatan" class="form-control form-control-sm">
+                                </div>
+                            <% } %>
+
+                            <% if (isSenkom) { %>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Callsign</label>
+                                    <input type="text" name="callsign" id="editCallsign" class="form-control form-control-sm">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Callsignnas</label>
+                                    <input type="text" name="callsign_nas" id="editCallsignNas" class="form-control form-control-sm text-uppercase">
+                                </div>
+                            <% } %>
+                            <div class="<%= isSenkom ? 'col-md-4' : 'col-md-12' %>">
+                                <label class="form-label small fw-bold">No. Telp / HP</label>
+                                <input type="text" name="no_hp" id="editNoHp" class="form-control form-control-sm">
+                            </div>
+
+                            <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold">Tingkat Struktur</label>
+                                    <select name="tingkat_struktur" id="editTingkat" class="form-select form-select-sm">
+                                        <option value="DPD">DPD Kabupaten</option>
+                                        <option value="PC">PC (Kecamatan)</option>
+                                        <option value="PAC">PAC (Desa/Kel.)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">Nama PC (Kecamatan)</label>
+                                    <input type="text" name="nama_pc" id="editPc" list="datalistPcLdii" class="form-control form-control-sm text-uppercase">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold">Nama PAC (Desa)</label>
+                                    <input type="text" name="nama_pac" id="editPac" class="form-control form-control-sm text-uppercase">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold">Urut PAC</label>
+                                    <input type="number" name="urutan_pac" id="editUrutPac" class="form-control form-control-sm" min="0">
+                                </div>
+                            <% } %>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">Alamat Lengkap</label>
+                                <textarea name="alamat" id="editAlamat" class="form-control form-control-sm" rows="2"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-warning btn-sm fw-bold px-4"><i class="fas fa-save me-1"></i> Simpan Perubahan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <% if (access && access.isCentral) { %>
+        <!-- Modal Import Excel (Khusus Admin & Sekretaris) -->
+        <div class="modal fade" id="modalImportExcel" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog">
+                <form action="/lembaga-admin/anggota/import-excel" method="POST" enctype="multipart/form-data" class="modal-content">
+                    <div class="modal-header bg-success text-white">
+                        <h5 class="modal-title"><i class="fas fa-file-excel me-2"></i>Import Daftar Anggota dari Excel (.xlsx)</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="alert alert-light border small mb-3">
+                            <div class="fw-bold mb-1">Kolom Excel yang didukung:</div>
+                            <% if (isSenkom) { %>
+                                <div><code>NO | NAMA | NO. KTA | TANGGAL MULAI KTA | TANGGAL BERAKHIR KTA | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | Callsign | Callsignnas | NO. TELP/HP | ALAMAT</code></div>
+                            <% } else { %>
+                                <div><code>NO | NAMA | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | NO. TELP/HP | ALAMAT</code></div>
+                            <% } %>
+                            <div class="mt-2">
+                                <a href="/lembaga-admin/anggota/template-excel" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-download me-1"></i> Unduh Template Excel (.xlsx)
+                                </a>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small">Pilih File Excel (.xlsx)</label>
+                            <input type="file" name="file_excel" accept=".xlsx,.xls" class="form-control" required>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label fw-bold small">Jika NIK / Nama Sudah Terdaftar:</label>
+                            <select name="mode_duplikat" class="form-select form-select-sm">
+                                <option value="update" selected>Perbarui data lama (Anti-Duplikat)</option>
+                                <option value="insert">Tambahkan sebagai baris baru</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-success btn-sm fw-bold px-4"><i class="fas fa-upload me-1"></i> Mulai Import</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <% } %>
+    <% } %>
+
+    <script>
+        (function() {
+            const MAX_FOTO_BYTES = 100 * 1024; // 100 KB (102.40 Kb)
+
+            function hitungUmurClient(tglStr) {
+                const raw = String(tglStr || '').trim();
+                if (!raw) return '';
+                let birthDate = null;
+                const iso = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                if (iso) {
+                    birthDate = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+                } else {
+                    const dmy = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+                    if (dmy) {
+                        birthDate = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+                    }
+                }
+                if (!birthDate || isNaN(birthDate.getTime())) return '';
+                const today = new Date();
+                let age = today.getFullYear() - birthDate.getFullYear();
+                const mDiff = today.getMonth() - birthDate.getMonth();
+                if (mDiff < 0 || (mDiff === 0 && today.getDate() < birthDate.getDate())) {
+                    age--;
+                }
+                return (age >= 0 && age <= 130) ? (age + ' Thn') : '';
+            }
+
+            function normalizeToIsoDate(tglStr) {
+                const raw = String(tglStr || '').trim();
+                if (!raw) return '';
+                if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+                const dmy = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+                if (dmy) {
+                    return dmy[3] + '-' + String(dmy[2]).padStart(2, '0') + '-' + String(dmy[1]).padStart(2, '0');
+                }
+                return '';
+            }
+
+            function bindAutoTigaTahunKta(mulaiEl, berakhirEl) {
+                if (!mulaiEl || !berakhirEl) return;
+                mulaiEl.addEventListener('change', function() {
+                    if (!this.value || berakhirEl.value) return;
+                    const parts = this.value.split('-');
+                    if (parts.length === 3) {
+                        const nextYear = Number(parts[0]) + 3;
+                        berakhirEl.value = String(nextYear) + '-' + parts[1] + '-' + parts[2];
+                    }
+                });
+            }
+
+            bindAutoTigaTahunKta(
+                document.getElementById('tambahKtaMulai'),
+                document.getElementById('tambahKtaBerakhir')
+            );
+            bindAutoTigaTahunKta(
+                document.getElementById('editKtaMulai'),
+                document.getElementById('editKtaBerakhir')
+            );
+
+            function bindInputFoto(inputEl, previewBoxEl, errorEl) {
+                if (!inputEl) return;
+                inputEl.addEventListener('change', function() {
+                    if (errorEl) {
+                        errorEl.classList.add('d-none');
+                        errorEl.textContent = '';
+                    }
+                    const file = this.files && this.files[0];
+                    if (!file) return;
+
+                    if (file.size > MAX_FOTO_BYTES) {
+                        const kbDecimal = (file.size / 1000).toFixed(2);
+                        const msg = 'Ukuran file melebihi batas maksimal 100 KB (102.40 Kb). File terpilih: ' + kbDecimal + ' Kb.';
+                        if (errorEl) {
+                            errorEl.textContent = msg;
+                            errorEl.classList.remove('d-none');
+                        }
+                        alert('File upload\n\nThe selected file exceed the maximum file size of 102.40 Kb.');
+                        this.value = '';
+                        return;
+                    }
+
+                    if (previewBoxEl) {
+                        const reader = new FileReader();
+                        reader.onload = function(ev) {
+                            previewBoxEl.innerHTML = '<img src="' + ev.target.result + '" alt="Preview">';
+                        };
+                        reader.readAsDataURL(file);
+                    }
+                });
+            }
+
+            // Hitung umur otomatis pada Modal Tambah
+            const tambahTglEl = document.getElementById('tambahTanggalLahir');
+            const tambahUmurEl = document.getElementById('tambahUmurOtomatis');
+            if (tambahTglEl && tambahUmurEl) {
+                tambahTglEl.addEventListener('change', function() {
+                    tambahUmurEl.value = hitungUmurClient(this.value);
+                });
+                tambahTglEl.addEventListener('input', function() {
+                    tambahUmurEl.value = hitungUmurClient(this.value);
+                });
+            }
+
+            // Hitung umur otomatis pada Modal Edit
+            const editTglEl = document.getElementById('editTanggal');
+            const editUmurEl = document.getElementById('editUmurOtomatis');
+            if (editTglEl && editUmurEl) {
+                editTglEl.addEventListener('change', function() {
+                    editUmurEl.value = hitungUmurClient(this.value);
+                });
+                editTglEl.addEventListener('input', function() {
+                    editUmurEl.value = hitungUmurClient(this.value);
+                });
+            }
+
+            // Validasi & preview upload foto
+            bindInputFoto(
+                document.getElementById('tambahFotoInput'),
+                document.getElementById('tambahFotoPreviewBox'),
+                document.getElementById('tambahFotoError')
+            );
+            bindInputFoto(
+                document.getElementById('editFotoInput'),
+                document.getElementById('editFotoPreviewBox'),
+                document.getElementById('editFotoError')
+            );
+
+            // Preview foto besar saat thumbnail di tabel diklik
+            document.querySelectorAll('.btn-preview-foto').forEach(img => {
+                img.addEventListener('click', function() {
+                    const src = this.getAttribute('data-src');
+                    const nama = this.getAttribute('data-nama') || 'Foto Anggota';
+                    const modalImg = document.getElementById('previewFotoImgLarge');
+                    const modalTitle = document.getElementById('previewFotoJudul');
+                    if (modalImg) modalImg.src = src;
+                    if (modalTitle) modalTitle.textContent = nama;
+                    const modalEl = document.getElementById('modalPreviewFotoAnggota');
+                    if (modalEl && window.bootstrap) {
+                        new bootstrap.Modal(modalEl).show();
+                    }
+                });
+            });
+
+            // Checklist massal
+            const checkAll = document.getElementById('checkAllAnggota');
+            const rowChecks = Array.from(document.querySelectorAll('.row-check-anggota'));
+            const bulkActionBar = document.getElementById('bulkActionBar');
+            const bulkSelectedIds = document.getElementById('bulkSelectedIds');
+            const jumlahLabel = document.getElementById('jumlahTercentangLabel');
+            const btnExportTercentang = document.getElementById('btnExportTercentang');
+
+            function getSelectedIds() {
+                return rowChecks.filter(cb => cb.checked).map(cb => cb.value);
+            }
+
+            function syncChecklistUI() {
+                const selected = getSelectedIds();
+                if (jumlahLabel) jumlahLabel.textContent = selected.length;
+                if (bulkSelectedIds) bulkSelectedIds.value = selected.join(',');
+                if (bulkActionBar) {
+                    if (selected.length > 0) bulkActionBar.classList.remove('d-none');
+                    else bulkActionBar.classList.add('d-none');
+                }
+                if (checkAll && rowChecks.length > 0) {
+                    checkAll.checked = selected.length === rowChecks.length;
+                    checkAll.indeterminate = selected.length > 0 && selected.length < rowChecks.length;
+                }
+            }
+
+            if (checkAll) {
+                checkAll.addEventListener('change', function() {
+                    rowChecks.forEach(cb => { cb.checked = this.checked; });
+                    syncChecklistUI();
+                });
+            }
+
+            rowChecks.forEach(cb => cb.addEventListener('change', syncChecklistUI));
+
+            if (btnExportTercentang) {
+                btnExportTercentang.addEventListener('click', function() {
+                    const selected = getSelectedIds();
+                    if (!selected.length) return;
+                    window.location.href = '/lembaga-admin/anggota/export-excel?ids=' + encodeURIComponent(selected.join(','));
+                });
+            }
+
+            // Buka Modal Edit Anggota
+            const editBtns = Array.from(document.querySelectorAll('.btn-edit-anggota'));
+            editBtns.forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const id = this.getAttribute('data-id');
+                    const form = document.getElementById('formEditAnggota');
+                    if (form) form.action = '/lembaga-admin/anggota/edit/' + id;
+
+                    document.getElementById('editNo').value = this.getAttribute('data-no') || '';
+                    const editNfcEl = document.getElementById('editNfcIdInput');
+                    if (editNfcEl) editNfcEl.value = this.getAttribute('data-nfcid') || '';
+                    document.getElementById('editNama').value = this.getAttribute('data-nama') || '';
+                    document.getElementById('editDaerah').value = this.getAttribute('data-daerah') || '';
+                    document.getElementById('editNik').value = this.getAttribute('data-nik') || '';
+                    document.getElementById('editTempat').value = this.getAttribute('data-tempat') || '';
+
+                    const editNoKtaEl = document.getElementById('editNoKta');
+                    const editKtaMulaiEl = document.getElementById('editKtaMulai');
+                    const editKtaBerakhirEl = document.getElementById('editKtaBerakhir');
+                    if (editNoKtaEl) editNoKtaEl.value = this.getAttribute('data-nokta') || '';
+                    if (editKtaMulaiEl) editKtaMulaiEl.value = normalizeToIsoDate(this.getAttribute('data-ktamulai') || '');
+                    if (editKtaBerakhirEl) editKtaBerakhirEl.value = normalizeToIsoDate(this.getAttribute('data-ktaberakhir') || '');
+
+                    const isoTgl = normalizeToIsoDate(this.getAttribute('data-tanggal') || '');
+                    document.getElementById('editTanggal').value = isoTgl;
+                    if (editUmurEl) {
+                        editUmurEl.value = hitungUmurClient(isoTgl || this.getAttribute('data-tanggal') || '');
+                    }
+
+                    document.getElementById('editGolDarah').value = this.getAttribute('data-goldarah') || '';
+                    document.getElementById('editJabatan').value = this.getAttribute('data-jabatan') || '';
+
+                    const editCallsignEl = document.getElementById('editCallsign');
+                    const editCallsignNasEl = document.getElementById('editCallsignNas');
+                    if (editCallsignEl) editCallsignEl.value = this.getAttribute('data-callsign') || '';
+                    if (editCallsignNasEl) editCallsignNasEl.value = this.getAttribute('data-callsignnas') || '';
+
+                    document.getElementById('editNoHp').value = this.getAttribute('data-nohp') || '';
+                    document.getElementById('editAlamat').value = this.getAttribute('data-alamat') || '';
+
+                    const fotoFile = this.getAttribute('data-foto') || '';
+                    const editFotoBox = document.getElementById('editFotoPreviewBox');
+                    const editHapusWrap = document.getElementById('editHapusFotoWrapper');
+                    const editHapusCheck = document.getElementById('editHapusFotoCheck');
+                    const editFotoInput = document.getElementById('editFotoInput');
+                    if (editFotoInput) editFotoInput.value = '';
+                    if (editHapusCheck) editHapusCheck.checked = false;
+
+                    if (editFotoBox) {
+                        if (fotoFile) {
+                            editFotoBox.innerHTML = '<img src="/uploads/anggota/' + fotoFile + '" alt="Foto">';
+                            if (editHapusWrap) editHapusWrap.classList.remove('d-none');
+                        } else {
+                            editFotoBox.innerHTML = '<i class="fas fa-user text-secondary fs-3"></i>';
+                            if (editHapusWrap) editHapusWrap.classList.add('d-none');
+                        }
+                    }
+
+                    const unsurEl = document.getElementById('editUnsur');
+                    if (unsurEl) unsurEl.value = this.getAttribute('data-unsur') || 'Anggota';
+
+                    const editTingkatEl = document.getElementById('editTingkat');
+                    if (editTingkatEl) editTingkatEl.value = this.getAttribute('data-tingkat') || 'DPD';
+                    const editPcEl = document.getElementById('editPc');
+                    if (editPcEl) editPcEl.value = this.getAttribute('data-pc') || '';
+                    const editPacEl = document.getElementById('editPac');
+                    if (editPacEl) editPacEl.value = this.getAttribute('data-pac') || '';
+                    const editUrutPacEl = document.getElementById('editUrutPac');
+                    if (editUrutPacEl) editUrutPacEl.value = this.getAttribute('data-urutpac') || '0';
+
+                    const bidangEl = document.getElementById('editBidangId');
+                    if (bidangEl) {
+                        const bId = this.getAttribute('data-bidangid');
+                        bidangEl.value = bId ? bId : 'none';
+                    }
+
+                    const modalEl = document.getElementById('modalEditAnggota');
+                    if (modalEl && window.bootstrap) {
+                        new bootstrap.Modal(modalEl).show();
+                    }
+                });
+            });
+        })();
+    </script>
+    <script>
+        document.querySelectorAll('.btn-web-nfc-fill').forEach(btn => {
+            btn.addEventListener('click', async function() {
+                const targetId = this.getAttribute('data-target');
+                const inputEl = document.getElementById(targetId);
+                if (!('NDEFReader' in window)) {
+                    alert('Browser ini tidak mendukung Web NFC langsung. Silakan klik kolom ID NFC lalu tempelkan kartu pada USB NFC Reader.');
+                    if (inputEl) inputEl.focus();
+                    return;
+                }
+                try {
+                    const ndef = new NDEFReader();
+                    await ndef.scan();
+                    alert('Tempelkan kartu NFC ke bagian belakang HP Android Anda sekarang...');
+                    ndef.onreading = (ev) => {
+                        const uid = String(ev.serialNumber || '').replace(/[:\s-]+/g, '').toUpperCase();
+                        if (uid && inputEl) inputEl.value = uid;
+                    };
+                } catch (err) {
+                    alert('Gagal mengaktifkan NFC HP: ' + err.message);
+                }
+            });
+        });
+    </script>
+    <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
+        <datalist id="datalistPcLdii">
+            <% (daftarPc || []).forEach(p => { %>
+                <option value="<%= p %>">
+            <% }) %>
+        </datalist>
+
+        <!-- Modal Entri Satu Kesatuan PC & PAC di Bawahnya (Khusus LDII) -->
+        <div class="modal fade" id="modalEntriPcPac" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                <form action="/lembaga-admin/anggota/pc-pac/simpan" method="POST" class="modal-content">
+                    <div class="modal-header bg-warning text-dark">
+                        <h5 class="modal-title fw-bold"><i class="fas fa-sitemap me-2"></i>Entri Kesatuan PC (Kecamatan) & PAC di Bawahnya</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="alert alert-light border small mb-3">
+                            Satu kesatuan entri berurutan: <strong>PC (Ketua & Sekretaris)</strong> di bagian atas, diikuti daftar <strong>PAC (Desa/Kelurahan)</strong> tepat di bawahnya sesuai urutan cetak daftar hadir.
+                        </div>
+
+                        <!-- Identitas PC (Kecamatan) -->
+                        <div class="card p-3 bg-primary bg-opacity-10 border border-primary-subtle mb-3">
+                            <div class="row g-2 align-items-end mb-3">
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-bold mb-1">Nama PC (Kecamatan) <span class="text-danger">*</span></label>
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text fw-bold">PC</span>
+                                        <input type="text" name="nama_pc" id="pcPacNamaPc" list="datalistPcLdii" class="form-control fw-bold text-uppercase" required placeholder="Contoh: PERAK">
+                                        <button type="button" class="btn btn-outline-primary fw-semibold" id="btnMuatDataPc" title="Muat data PC & PAC yang sudah tersimpan">Muat Data</button>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold mb-1">Daerah</label>
+                                    <input type="text" name="daerah" id="pcPacDaerah" list="datalistDaerah" class="form-control form-control-sm text-uppercase" placeholder="BARAT / KOTA / TIMUR...">
+                                </div>
+                                <div class="col-md-3 text-md-end">
+                                    <span class="badge bg-primary px-2 py-2">Urutan Cetak: A (PC)</span>
+                                </div>
+                            </div>
+
+                            <input type="hidden" name="pc_ketua_id" id="pcKetuaId" value="">
+                            <input type="hidden" name="pc_sekretaris_id" id="pcSekretarisId" value="">
+
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <div class="p-2 bg-white rounded border">
+                                        <div class="small fw-bold text-primary mb-1">1. Ketua PC</div>
+                                        <div class="row g-2">
+                                            <div class="col-7">
+                                                <input type="text" name="pc_ketua_nama" id="pcKetuaNama" class="form-control form-control-sm" placeholder="Nama Ketua PC">
+                                            </div>
+                                            <div class="col-5">
+                                                <input type="text" name="pc_ketua_hp" id="pcKetuaHp" class="form-control form-control-sm" placeholder="No. HP Ketua">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="p-2 bg-white rounded border">
+                                        <div class="small fw-bold text-primary mb-1">2. Sekretaris PC</div>
+                                        <div class="row g-2">
+                                            <div class="col-7">
+                                                <input type="text" name="pc_sekretaris_nama" id="pcSekretarisNama" class="form-control form-control-sm" placeholder="Nama Sekretaris PC">
+                                            </div>
+                                            <div class="col-5">
+                                                <input type="text" name="pc_sekretaris_hp" id="pcSekretarisHp" class="form-control form-control-sm" placeholder="No. HP Sekretaris">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Daftar Berurutan PAC di Bawah PC -->
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="fw-bold text-dark mb-0"><i class="fas fa-list-ol text-success me-1"></i> Daftar PAC (Desa / Kelurahan) di Bawah PC Ini</h6>
+                            <button type="button" class="btn btn-sm btn-success fw-semibold" id="btnTambahBarisPac">
+                                <i class="fas fa-plus me-1"></i> Tambah PAC
+                            </button>
+                        </div>
+
+                        <div id="containerBarisPac" class="d-flex flex-column gap-2"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary btn-sm fw-bold px-4"><i class="fas fa-save me-1"></i> Simpan Kesatuan PC & PAC</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script>
+            (function() {
+                const containerPac = document.getElementById('containerBarisPac');
+                const modalPcPacEl = document.getElementById('modalEntriPcPac');
+
+                function refreshNomorUrutPac() {
+                    if (!containerPac) return;
+                    Array.from(containerPac.querySelectorAll('.pac-unit-card')).forEach((card, idx) => {
+                        const lbl = card.querySelector('.pac-urut-badge');
+                        if (lbl) lbl.textContent = 'PAC #' + (idx + 1);
+                    });
+                }
+
+                function createPacCard(data) {
+                    const d = data || {};
+                    const ket = d.ketua || {};
+                    const sek = d.sekretaris || {};
+                    const div = document.createElement('div');
+                    div.className = 'card p-2 px-3 bg-light border pac-unit-card';
+                    div.innerHTML =
+                        '<div class="row g-2 align-items-center mb-2">' +
+                            '<div class="col-md-5">' +
+                                '<div class="input-group input-group-sm">' +
+                                    '<span class="input-group-text bg-success text-white fw-bold pac-urut-badge">PAC #1</span>' +
+                                    '<input type="text" name="pac_nama[]" class="form-control fw-bold text-uppercase" value="' + (d.nama_pac || '').replace(/"/g, '"') + '" placeholder="Nama Desa / PAC...">' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="col-md-7 text-end">' +
+                                '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-pac-up" title="Geser Naik"><i class="fas fa-arrow-up"></i></button> ' +
+                                '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-pac-down" title="Geser Turun"><i class="fas fa-arrow-down"></i></button> ' +
+                                '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 btn-pac-remove" title="Hapus Baris PAC"><i class="fas fa-times"></i></button>' +
+                            '</div>' +
+                        '</div>' +
+                        '<input type="hidden" name="pac_ketua_id[]" value="' + (ket.id || '') + '">' +
+                        '<input type="hidden" name="pac_sekretaris_id[]" value="' + (sek.id || '') + '">' +
+                        '<div class="row g-2">' +
+                            '<div class="col-md-6">' +
+                                '<div class="input-group input-group-sm">' +
+                                    '<span class="input-group-text">1. Ketua</span>' +
+                                    '<input type="text" name="pac_ketua_nama[]" class="form-control" value="' + (ket.nama_lengkap || '').replace(/"/g, '"') + '" placeholder="Nama Ketua PAC">' +
+                                    '<input type="text" name="pac_ketua_hp[]" class="form-control" style="max-width: 135px;" value="' + (ket.no_hp || '').replace(/"/g, '"') + '" placeholder="No. HP">' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="col-md-6">' +
+                                '<div class="input-group input-group-sm">' +
+                                    '<span class="input-group-text">2. Sekretaris</span>' +
+                                    '<input type="text" name="pac_sekretaris_nama[]" class="form-control" value="' + (sek.nama_lengkap || '').replace(/"/g, '"') + '" placeholder="Nama Sekretaris PAC">' +
+                                    '<input type="text" name="pac_sekretaris_hp[]" class="form-control" style="max-width: 135px;" value="' + (sek.no_hp || '').replace(/"/g, '"') + '" placeholder="No. HP">' +
+                                '</div>' +
+                            '</div>' +
+                        '</div>';
+
+                    div.querySelector('.btn-pac-up').addEventListener('click', function() {
+                        if (div.previousElementSibling) {
+                            containerPac.insertBefore(div, div.previousElementSibling);
+                            refreshNomorUrutPac();
+                        }
+                    });
+                    div.querySelector('.btn-pac-down').addEventListener('click', function() {
+                        if (div.nextElementSibling) {
+                            containerPac.insertBefore(div.nextElementSibling, div);
+                            refreshNomorUrutPac();
+                        }
+                    });
+                    div.querySelector('.btn-pac-remove').addEventListener('click', function() {
+                        div.remove();
+                        refreshNomorUrutPac();
+                    });
+                    return div;
+                }
+
+                function resetFormPcPac(pcNameDefault) {
+                    document.getElementById('pcPacNamaPc').value = pcNameDefault || '';
+                    document.getElementById('pcPacDaerah').value = '';
+                    document.getElementById('pcKetuaId').value = '';
+                    document.getElementById('pcKetuaNama').value = '';
+                    document.getElementById('pcKetuaHp').value = '';
+                    document.getElementById('pcSekretarisId').value = '';
+                    document.getElementById('pcSekretarisNama').value = '';
+                    document.getElementById('pcSekretarisHp').value = '';
+                    if (containerPac) {
+                        containerPac.innerHTML = '';
+                        containerPac.appendChild(createPacCard({}));
+                        containerPac.appendChild(createPacCard({}));
+                        containerPac.appendChild(createPacCard({}));
+                        refreshNomorUrutPac();
+                    }
+                }
+
+                async function loadExistingPcPac(pcName) {
+                    const cleanPc = String(pcName || '').trim().toUpperCase();
+                    resetFormPcPac(cleanPc);
+                    if (!cleanPc) return;
+                    try {
+                        const resp = await fetch('/lembaga-admin/anggota/pc-pac/detail?pc=' + encodeURIComponent(cleanPc));
+                        const data = await resp.json();
+                        if (!data.ok) return;
+                        if (data.daerah) document.getElementById('pcPacDaerah').value = data.daerah;
+                        if (data.pc && data.pc.ketua) {
+                            document.getElementById('pcKetuaId').value = data.pc.ketua.id || '';
+                            document.getElementById('pcKetuaNama').value = data.pc.ketua.nama_lengkap || '';
+                            document.getElementById('pcKetuaHp').value = data.pc.ketua.no_hp || '';
+                        }
+                        if (data.pc && data.pc.sekretaris) {
+                            document.getElementById('pcSekretarisId').value = data.pc.sekretaris.id || '';
+                            document.getElementById('pcSekretarisNama').value = data.pc.sekretaris.nama_lengkap || '';
+                            document.getElementById('pcSekretarisHp').value = data.pc.sekretaris.no_hp || '';
+                        }
+                        if (Array.isArray(data.pacs) && data.pacs.length > 0 && containerPac) {
+                            containerPac.innerHTML = '';
+                            data.pacs.forEach(p => containerPac.appendChild(createPacCard(p)));
+                            refreshNomorUrutPac();
+                        }
+                    } catch (e) {
+                        console.error('Gagal memuat detail PC/PAC:', e);
+                    }
+                }
+
+                const btnTambahPac = document.getElementById('btnTambahBarisPac');
+                if (btnTambahPac && containerPac) {
+                    btnTambahPac.addEventListener('click', function() {
+                        containerPac.appendChild(createPacCard({}));
+                        refreshNomorUrutPac();
+                    });
+                }
+
+                const btnOpenBaru = document.getElementById('btnOpenModalPcPacBaru');
+                if (btnOpenBaru) {
+                    btnOpenBaru.addEventListener('click', function() {
+                        resetFormPcPac('');
+                        if (modalPcPacEl && window.bootstrap) new bootstrap.Modal(modalPcPacEl).show();
+                    });
+                }
+
+                const btnMuat = document.getElementById('btnMuatDataPc');
+                if (btnMuat) {
+                    btnMuat.addEventListener('click', function() {
+                        loadExistingPcPac(document.getElementById('pcPacNamaPc').value);
+                    });
+                }
+
+                document.querySelectorAll('.btn-edit-kesatuan-pc').forEach(btn => {
+                    btn.addEventListener('click', async function() {
+                        const pc = this.getAttribute('data-pc') || '';
+                        await loadExistingPcPac(pc);
+                        if (modalPcPacEl && window.bootstrap) new bootstrap.Modal(modalPcPacEl).show();
+                    });
+                });
+            })();
+        </script>
+    <% } %>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -174,29 +174,53 @@
               <th class="text-center" style="width:120px;">Kwitansi Aktif</th>
               <th class="text-center" style="width:95px;">Kwitansi Void</th>
               <th class="text-end" style="width:145px;">Pemasukan Aktif</th>
-              <th class="text-center" style="width:75px;">Porsi</th>
-              <th class="text-end" style="width:145px;">Jatah Daerah</th>
+              <th class="text-center" style="width:70px;">Porsi</th>
+              <th class="text-end" style="width:140px;">Jatah Daerah</th>
+              <th class="text-end" style="width:155px;">Kurang / Lebih Setor</th>
             </tr>
           </thead>
           <tbody>
             <% (ringkasanWilayah || []).forEach(function(rw, idx) { %>
+              <% const _sisaCetak = Number(rw.nominalJatah || 0) - Number(rw.totalNominal || 0); %>
               <tr>
                 <td class="text-center"><%= idx + 1 %></td>
                 <td class="fw-bold"><%= rw.wilayah %></td>
                 <td class="text-center"><%= rw.jumlahAktif %></td>
                 <td class="text-center"><%= rw.jumlahVoid %></td>
-                <td class="text-right fw-bold">Rp <%= Number(rw.totalNominal || 0).toLocaleString('id-ID') %></td>
+                <td class="text-end fw-bold">Rp <%= Number(rw.totalNominal || 0).toLocaleString('id-ID') %></td>
                 <td class="text-center fw-bold"><%= Number(rw.persenPorsi || 0).toFixed(2) %>%</td>
-                <td class="text-right fw-bold">Rp <%= Number(rw.nominalJatah || 0).toLocaleString('id-ID') %></td>
+                <td class="text-end fw-bold">Rp <%= Number(rw.nominalJatah || 0).toLocaleString('id-ID') %></td>
+                <td class="text-end fw-bold">
+                  <% if (Number(rw.nominalJatah || 0) <= 0 && Number(rw.totalNominal || 0) <= 0) { %>
+                    Rp 0
+                  <% } else if (_sisaCetak > 0) { %>
+                    <span class="text-danger">Kurang Rp <%= _sisaCetak.toLocaleString('id-ID') %></span>
+                  <% } else if (_sisaCetak === 0) { %>
+                    <span class="text-success">Lunas (Rp 0)</span>
+                  <% } else { %>
+                    <span class="text-primary">Lebih Rp <%= Math.abs(_sisaCetak).toLocaleString('id-ID') %></span>
+                  <% } %>
+                </td>
               </tr>
             <% }); %>
+            <% const _totJatahCetakRow = (ringkasanWilayah || []).reduce((a, b) => a + Number(b.nominalJatah || 0), 0); %>
+            <% const _totSisaCetakRow = _totJatahCetakRow - Number(totalAktif || 0); %>
             <tr>
               <td colspan="2" class="fw-bold text-end">TOTAL KESELURUHAN</td>
               <td class="text-center fw-bold"><%= (ringkasanWilayah || []).reduce((a, b) => a + b.jumlahAktif, 0) %></td>
               <td class="text-center fw-bold"><%= (ringkasanWilayah || []).reduce((a, b) => a + b.jumlahVoid, 0) %></td>
-              <td class="text-right fw-bold">Rp <%= Number(totalAktif || 0).toLocaleString('id-ID') %></td>
+              <td class="text-end fw-bold">Rp <%= Number(totalAktif || 0).toLocaleString('id-ID') %></td>
               <td class="text-center fw-bold"><%= (ringkasanWilayah || []).reduce((a, b) => a + Number(b.persenPorsi || 0), 0).toFixed(2) %>%</td>
-              <td class="text-right fw-bold">Rp <%= (ringkasanWilayah || []).reduce((a, b) => a + Number(b.nominalJatah || 0), 0).toLocaleString('id-ID') %></td>
+              <td class="text-end fw-bold">Rp <%= _totJatahCetakRow.toLocaleString('id-ID') %></td>
+              <td class="text-end fw-bold">
+                <% if (_totSisaCetakRow > 0) { %>
+                  <span class="text-danger">Kurang Rp <%= _totSisaCetakRow.toLocaleString('id-ID') %></span>
+                <% } else if (_totSisaCetakRow === 0) { %>
+                  <span class="text-success">Lunas (Rp 0)</span>
+                <% } else { %>
+                  <span class="text-primary">Lebih Rp <%= Math.abs(_totSisaCetakRow).toLocaleString('id-ID') %></span>
+                <% } %>
+              </td>
             </tr>
           </tbody>
         </table>

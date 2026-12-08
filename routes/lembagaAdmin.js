@@ -1,5 +1,16 @@
 const express = require('express');
 const router = express.Router();
+
+router.use(async function autoEnsureManajemenAnggotaSchema(_req, _res, next) {
+  try {
+    if (typeof ensurePresensiTables === 'function') {
+      await ensurePresensiTables();
+    }
+  } catch (e) {
+    console.error('Warning autoEnsureManajemenAnggotaSchema:', e.message);
+  }
+  return next();
+});
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -22,7 +33,11 @@ const {
     RealisasiBiaya,
     Proposal,
     RealisasiLpj,
-    Pengaturan
+    Pengaturan,
+    Anggota,
+    KegiatanPresensi,
+    PresensiDetail,
+    MesinPresensi
 } = require('../models');
 
 const lembagaAdminController = require('../controllers/lembagaAdminController');
@@ -74,7 +89,9 @@ const LEMBAGA_LIGHT_ATTRIBUTES = [
     'nomor_hp', 'alamat', 'logo', 'batas_anggaran_proposal',
     'pembina_1', 'pembina_2', 'pembina_3', 'pembina_4', 'pembina_5', 'pembina_6',
     'print_stempel', 'print_ketua', 'print_pengaju', 'print_pembina_lembaga', 'print_pembina',
-    'print_ttd_ketua_img', 'print_ttd_pengaju_img', 'print_ttd_pembina_img'
+    'print_ttd_ketua_img', 'print_ttd_pengaju_img', 'print_ttd_pembina_img',
+    'smartcard_bg_depan', 'smartcard_bg_belakang', 'smartcard_orientasi',
+    'smartcard_kode_tipe', 'smartcard_warna_utama', 'smartcard_warna_teks'
 ];
 
 // --- IN-MEMORY CACHE DENGAN STALE FALLBACK ---
@@ -4389,6 +4406,3503 @@ router.post('/setoran-daerah/:id/void', ensureSetoranDaerahContext, async (req, 
     console.error('Error POST /setoran-daerah/:id/void:', err);
     req.session.error_msg = 'Gagal melakukan Void kwitansi.';
     return res.redirect('/lembaga-admin/setoran-daerah/rekap');
+  }
+});
+
+
+// =========================================================================
+// MODUL DAFTAR ANGGOTA (TERPUSAT DI ADMIN & SEKRETARIS, ISOLASI PER BIDANG)
+// =========================================================================
+let anggotaTableReady = false;
+async function ensureAnggotaTable() {
+  if (anggotaTableReady || !Anggota) return;
+  await Anggota.sync();
+  try {
+    const qi = Anggota.sequelize.getQueryInterface();
+    const { DataTypes } = require('sequelize');
+    const cols = await qi.describeTable('Anggotas');
+    if (!cols.tingkat_struktur) {
+      await qi.addColumn('Anggotas', 'tingkat_struktur', { type: DataTypes.STRING, allowNull: false, defaultValue: 'DPD' });
+    }
+    if (!cols.nama_pc) {
+      await qi.addColumn('Anggotas', 'nama_pc', { type: DataTypes.STRING, allowNull: true });
+    }
+    if (!cols.nama_pac) {
+      await qi.addColumn('Anggotas', 'nama_pac', { type: DataTypes.STRING, allowNull: true });
+    }
+    if (!cols.urutan_pac) {
+      await qi.addColumn('Anggotas', 'urutan_pac', { type: DataTypes.INTEGER, allowNull: true, defaultValue: 0 });
+    }
+  } catch (e) {
+    console.warn('Info kolom PC/PAC Anggotas:', e.message);
+  }
+  anggotaTableReady = true;
+}
+
+function isSenkomLembaga(lembaga) {
+  const nama = String((lembaga && (lembaga.nama_organisasi || lembaga.nama)) || '').trim().toLowerCase();
+  return nama.includes('senkom');
+}
+
+function isLdiiLembaga(lembaga) {
+  const nama = String((lembaga && (lembaga.nama_organisasi || lembaga.nama)) || '').trim().toLowerCase();
+  return nama.includes('ldii');
+}
+
+function normalisasiNamaWilayahLdii(raw, prefixRegex) {
+  return String(raw || '')
+    .replace(prefixRegex, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+function urutkanAnggotaDenganPcPac(rows, isLdii) {
+  if (!Array.isArray(rows)) return [];
+  if (!isLdii) return rows;
+
+  const unsurRank = {
+    'Pembina': 1,
+    'Ketua': 2,
+    'Wakil Ketua': 3,
+    'Sekretaris': 4,
+    'Bendahara': 5,
+    'Bidang': 6,
+    'Anggota': 7
+  };
+  const jabatanPcPacRank = (item) => {
+    const j = String(item.jabatan || item.unsur || '').toLowerCase();
+    if (j.includes('wakil ketua')) return 2;
+    if (j.includes('ketua')) return 1;
+    if (j.includes('wakil sekretaris')) return 4;
+    if (j.includes('sekretaris')) return 3;
+    if (j.includes('bendahara')) return 5;
+    return 6;
+  };
+
+  return [...rows].sort((a, b) => {
+    const tA = String(a.tingkat_struktur || 'DPD').toUpperCase();
+    const tB = String(b.tingkat_struktur || 'DPD').toUpperCase();
+    const isDpdA = tA === 'DPD';
+    const isDpdB = tB === 'DPD';
+    if (isDpdA !== isDpdB) return isDpdA ? -1 : 1;
+
+    if (isDpdA && isDpdB) {
+      const rA = unsurRank[a.unsur] || 99;
+      const rB = unsurRank[b.unsur] || 99;
+      if (rA !== rB) return rA - rB;
+      return Number(a.id) - Number(b.id);
+    }
+
+    const pcA = String(a.nama_pc || 'ZZZ').toUpperCase();
+    const pcB = String(b.nama_pc || 'ZZZ').toUpperCase();
+    if (pcA !== pcB) return pcA.localeCompare(pcB, 'id');
+
+    const levelA = tA === 'PC' ? 0 : 1;
+    const levelB = tB === 'PC' ? 0 : 1;
+    if (levelA !== levelB) return levelA - levelB;
+
+    if (levelA === 1 && levelB === 1) {
+      const uA = Number(a.urutan_pac || 0);
+      const uB = Number(b.urutan_pac || 0);
+      if (uA !== uB) return uA - uB;
+      const pacA = String(a.nama_pac || '').toUpperCase();
+      const pacB = String(b.nama_pac || '').toUpperCase();
+      if (pacA !== pacB) return pacA.localeCompare(pacB, 'id');
+    }
+
+    const jRankA = jabatanPcPacRank(a);
+    const jRankB = jabatanPcPacRank(b);
+    if (jRankA !== jRankB) return jRankA - jRankB;
+
+    return Number(a.id) - Number(b.id);
+  });
+}
+
+function normalizeNfcUid(raw) {
+  return String(raw || '')
+    .replace(/[:\s-]+/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+const anggotaFotoDir = path.join(__dirname, '../public/uploads/anggota');
+if (!fs.existsSync(anggotaFotoDir)) {
+  fs.mkdirSync(anggotaFotoDir, { recursive: true });
+}
+
+const MAX_FOTO_ANGGOTA_BYTES = 100 * 1024; // 100 KB (102.40 Kb)
+
+const uploadFotoAnggota = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, anggotaFotoDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
+      cb(null, 'anggota-' + Date.now() + '-' + Math.round(Math.random() * 1e9) + ext);
+    }
+  }),
+  limits: { fileSize: MAX_FOTO_ANGGOTA_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const allowedExt = /\.(jpe?g|png|webp)$/i;
+    const allowedMime = /^image\/(jpeg|png|webp)$/i;
+    if (allowedExt.test(path.extname(file.originalname || '')) && allowedMime.test(file.mimetype || '')) {
+      return cb(null, true);
+    }
+    return cb(new Error('Format foto tidak didukung! Gunakan JPG, PNG, atau WEBP maksimal 100 KB (102.40 Kb).'));
+  }
+}).single('foto_anggota');
+
+function hapusFileFotoAnggota(namaFile) {
+  if (!namaFile) return;
+  try {
+    const safeName = path.basename(String(namaFile));
+    const fullPath = path.join(anggotaFotoDir, safeName);
+    if (fs.existsSync(fullPath)) {
+      fs.unlinkSync(fullPath);
+    }
+  } catch (e) {
+    console.error('Warning hapusFileFotoAnggota:', e.message);
+  }
+}
+
+const uploadExcelAnggota = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (ext === '.xlsx' || ext === '.xls') {
+      return cb(null, true);
+    }
+    return cb(new Error('Format file tidak didukung! Unggah file Excel (.xlsx).'));
+  }
+}).single('file_excel');
+
+const UNSUR_ANGGOTA_OPTIONS = [
+  'Pembina',
+  'Ketua',
+  'Wakil Ketua',
+  'Sekretaris',
+  'Bendahara',
+  'Bidang',
+  'Anggota'
+];
+
+const DAERAH_STANDAR_OPTIONS = [
+  'KOTA',
+  'BARAT',
+  'TIMUR',
+  'UTARA',
+  'SELATAN',
+  'KESAMBEN',
+  'MUHAJIR'
+];
+
+function resolveAnggotaAccess(user) {
+  if (!user) return { isCentral: false, isReadOnly: true, lockedBidangId: -1 };
+  const role = String(user.role || '').trim().toLowerCase();
+  const jabatan = String(user.jabatan || '').trim().toLowerCase();
+  const bidang = String(user.nama_bidang || '').trim().toLowerCase();
+
+  const isSekretaris = role === 'sekretaris' || jabatan.includes('sekretaris') || bidang === 'sekretaris';
+  const isCentral = isAdminStrukturalUser(user) || isSekretaris;
+  if (isCentral) {
+    return { isCentral: true, isReadOnly: false, lockedBidangId: null };
+  }
+
+  const userBidangId = parsePositiveInt(user.id_bidang);
+  return {
+    isCentral: false,
+    isReadOnly: false,
+    lockedBidangId: userBidangId || -1
+  };
+}
+
+function parseTanggalKeDate(tglStr) {
+  const raw = String(tglStr || '').trim();
+  if (!raw) return null;
+
+  const isoMatch = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoMatch) {
+    const dt = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    return isNaN(dt.getTime()) ? null : dt;
+  }
+
+  const slashMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (slashMatch) {
+    const part1 = Number(slashMatch[1]);
+    const part2 = Number(slashMatch[2]);
+    const year = Number(slashMatch[3]);
+    const dt = part1 > 12
+      ? new Date(year, part2 - 1, part1)
+      : (part2 > 12 ? new Date(year, part1 - 1, part2) : new Date(year, part2 - 1, part1));
+    return isNaN(dt.getTime()) ? null : dt;
+  }
+  return null;
+}
+
+function hitungUmurDariTanggalLahir(tglStr) {
+  const birthDate = parseTanggalKeDate(tglStr);
+  if (!birthDate) return null;
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const mDiff = today.getMonth() - birthDate.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && today.getDate() < birthDate.getDate())) {
+    age--;
+  }
+  return age >= 0 && age <= 130 ? age : null;
+}
+
+function formatTanggalLahirTampil(tglStr) {
+  const raw = String(tglStr || '').trim();
+  if (!raw) return '';
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  return raw;
+}
+
+function evaluasiStatusKta(noKta, tglMulai, tglBerakhir) {
+  const mulaiTampil = formatTanggalLahirTampil(tglMulai);
+  const berakhirTampil = formatTanggalLahirTampil(tglBerakhir);
+  const endDt = parseTanggalKeDate(tglBerakhir);
+
+  if (!noKta && !mulaiTampil && !berakhirTampil) {
+    return { code: 'kosong', label: 'Belum Diisi', badgeClass: 'bg-secondary', mulaiTampil, berakhirTampil };
+  }
+  if (!endDt) {
+    return { code: 'tanpa_batas', label: 'Tanpa Batas Waktu', badgeClass: 'bg-info text-dark', mulaiTampil, berakhirTampil };
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  endDt.setHours(0, 0, 0, 0);
+
+  const diffDays = Math.floor((endDt.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return { code: 'kedaluwarsa', label: 'Kedaluwarsa', badgeClass: 'bg-danger', mulaiTampil, berakhirTampil };
+  }
+  if (diffDays <= 30) {
+    return { code: 'segera_habis', label: `Segera Habis (${diffDays} hr)`, badgeClass: 'bg-warning text-dark', mulaiTampil, berakhirTampil };
+  }
+  return { code: 'aktif', label: 'Aktif', badgeClass: 'bg-success', mulaiTampil, berakhirTampil };
+}
+
+function klasifikasiUnsurJabatan(jabatanText, unsurInput) {
+  const cleanUnsur = String(unsurInput || '').trim();
+  if (UNSUR_ANGGOTA_OPTIONS.includes(cleanUnsur)) {
+    return cleanUnsur;
+  }
+  const j = String(jabatanText || '').trim().toLowerCase();
+  if (!j || j === 'anggota') return 'Anggota';
+  if (j.includes('pembina')) return 'Pembina';
+  if (j.includes('wakil ketua')) return 'Wakil Ketua';
+  if (j.includes('ketua bidang') || j.includes('bidang') || j.includes('bagian')) return 'Bidang';
+  if (j.includes('ketua')) return 'Ketua';
+  if (j.includes('sekretaris')) return 'Sekretaris';
+  if (j.includes('bendahara')) return 'Bendahara';
+  return 'Anggota';
+}
+
+function cocokkanBidangDariTeks(bidangList, bidangInput, jabatanInput) {
+  if (!Array.isArray(bidangList) || bidangList.length === 0) return null;
+  const rawBidang = String(bidangInput || '').trim();
+  if (rawBidang) {
+    const asId = parsePositiveInt(rawBidang);
+    if (asId) {
+      const byId = bidangList.find(b => Number(b.id) === asId);
+      if (byId) return byId.id;
+    }
+    const lowB = rawBidang.toLowerCase();
+    const exactB = bidangList.find(b => String(b.nama_bidang || '').trim().toLowerCase() === lowB);
+    if (exactB) return exactB.id;
+    const partialB = bidangList.find(b => {
+      const nb = String(b.nama_bidang || '').trim().toLowerCase();
+      return nb && (nb.includes(lowB) || lowB.includes(nb));
+    });
+    if (partialB) return partialB.id;
+  }
+
+  const rawJabatan = String(jabatanInput || '').trim().toLowerCase();
+  if (rawJabatan) {
+    const stripped = rawJabatan
+      .replace(/^(ketua|wakil ketua|sekretaris|anggota|pengurus)\s+/i, '')
+      .trim();
+    for (const b of bidangList) {
+      const nb = String(b.nama_bidang || '').trim().toLowerCase();
+      if (!nb) continue;
+      if (rawJabatan.includes(nb) || (stripped.length >= 5 && nb.includes(stripped))) {
+        return b.id;
+      }
+    }
+  }
+  return null;
+}
+
+function ekstrakTeksSelExcel(cellValue) {
+  if (cellValue === null || cellValue === undefined) return '';
+  if (cellValue instanceof Date && !isNaN(cellValue.getTime())) {
+    const d = String(cellValue.getDate()).padStart(2, '0');
+    const m = String(cellValue.getMonth() + 1).padStart(2, '0');
+    const y = cellValue.getFullYear();
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof cellValue === 'object') {
+    if (Array.isArray(cellValue.richText)) {
+      return cellValue.richText.map(t => t.text || '').join('').trim();
+    }
+    if (cellValue.result !== undefined && cellValue.result !== null) {
+      return ekstrakTeksSelExcel(cellValue.result);
+    }
+    if (cellValue.text !== undefined) {
+      return String(cellValue.text).trim();
+    }
+  }
+  return String(cellValue).trim();
+}
+
+function formatTanggalExcel(cellValue) {
+  if (cellValue === null || cellValue === undefined || cellValue === '') return '';
+  if (cellValue instanceof Date && !isNaN(cellValue.getTime())) {
+    const d = String(cellValue.getDate()).padStart(2, '0');
+    const m = String(cellValue.getMonth() + 1).padStart(2, '0');
+    const y = cellValue.getFullYear();
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof cellValue === 'number' && cellValue > 1000 && cellValue < 100000) {
+    const utcDays = Math.floor(cellValue - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    if (!isNaN(dt.getTime())) {
+      const d = String(dt.getUTCDate()).padStart(2, '0');
+      const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const y = dt.getUTCFullYear();
+      return `${y}-${m}-${d}`;
+    }
+  }
+  const str = ekstrakTeksSelExcel(cellValue);
+  const slashMatch = str.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (slashMatch) {
+    const p1 = Number(slashMatch[1]);
+    const p2 = Number(slashMatch[2]);
+    const y = slashMatch[3];
+    let day = p1;
+    let month = p2;
+    if (p2 > 12 && p1 <= 12) {
+      month = p1;
+      day = p2;
+    }
+    return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+  return str;
+}
+
+async function ambilDaftarBidangLembaga(lembagaId, tahunAktifInt) {
+  let bidangs = await Bidang.findAll({
+    where: { lembagaId, tahun: tahunAktifInt },
+    order: [['id', 'ASC']],
+    raw: true
+  });
+  if (!bidangs || bidangs.length === 0) {
+    bidangs = await Bidang.findAll({
+      where: { lembagaId },
+      order: [['tahun', 'DESC'], ['id', 'ASC']],
+      raw: true
+    });
+  }
+  return bidangs || [];
+}
+
+router.get('/anggota', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) {
+      return res.redirect('/lembaga-admin');
+    }
+
+    const access = resolveAnggotaAccess(user);
+    if (access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akun bidang Anda belum terhubung ke unit bidang mana pun.';
+      return res.redirect('/lembaga-admin');
+    }
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
+    const isSenkom = isSenkomLembaga(lembagaData);
+    const isLdii = isLdiiLembaga(lembagaData) && access.isCentral;
+
+    const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
+    const baseWhere = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      baseWhere.bidangId = access.lockedBidangId;
+    }
+
+    const qFilter = String(req.query.q || '').trim();
+    const daerahFilter = String(req.query.daerah || req.query.korda || 'all').trim();
+    const unsurFilter = String(req.query.unsur || 'all').trim();
+    const bidangFilter = String(req.query.bidangId || 'all').trim();
+    const tingkatFilter = isLdii ? String(req.query.tingkat || 'all').trim() : 'all';
+    const pcFilter = isLdii ? String(req.query.pc || 'all').trim().toUpperCase() : 'all';
+    const ktaStatusFilter = isSenkom ? String(req.query.ktaStatus || 'all').trim() : 'all';
+
+    const filteredWhere = { ...baseWhere };
+    if (daerahFilter && daerahFilter !== 'all') {
+      filteredWhere.korda = daerahFilter;
+    }
+    if (unsurFilter && unsurFilter !== 'all') {
+      filteredWhere.unsur = unsurFilter;
+    }
+    if (isLdii && tingkatFilter && tingkatFilter !== 'all') {
+      if (tingkatFilter === 'PC_PAC') {
+        filteredWhere.tingkat_struktur = { [Op.in]: ['PC', 'PAC'] };
+      } else {
+        filteredWhere.tingkat_struktur = tingkatFilter;
+      }
+    }
+    if (isLdii && pcFilter && pcFilter !== 'ALL') {
+      filteredWhere.nama_pc = pcFilter;
+    }
+    if (access.lockedBidangId === null && bidangFilter && bidangFilter !== 'all') {
+      if (bidangFilter === 'none') {
+        filteredWhere.bidangId = null;
+      } else {
+        const bId = parsePositiveInt(bidangFilter);
+        if (bId) filteredWhere.bidangId = bId;
+      }
+    }
+    if (qFilter) {
+      const searchClauses = [
+        { nama_lengkap: { [Op.iLike]: `%${qFilter}%` } },
+        { nfc_id: { [Op.iLike]: `%${qFilter}%` } },
+        { nik: { [Op.iLike]: `%${qFilter}%` } },
+        { jabatan: { [Op.iLike]: `%${qFilter}%` } },
+        { no_hp: { [Op.iLike]: `%${qFilter}%` } },
+        { no_anggota: { [Op.iLike]: `%${qFilter}%` } },
+        { alamat: { [Op.iLike]: `%${qFilter}%` } }
+      ];
+      if (isSenkom) {
+        searchClauses.push(
+          { no_kta: { [Op.iLike]: `%${qFilter}%` } },
+          { callsign: { [Op.iLike]: `%${qFilter}%` } },
+          { callsign_nas: { [Op.iLike]: `%${qFilter}%` } }
+        );
+      }
+      if (isLdii) {
+        searchClauses.push(
+          { nama_pc: { [Op.iLike]: `%${qFilter}%` } },
+          { nama_pac: { [Op.iLike]: `%${qFilter}%` } }
+        );
+      }
+      filteredWhere[Op.or] = searchClauses;
+    }
+
+    const [semuaAnggotaScope, daftarAnggotaRaw] = await Promise.all([
+      Anggota.findAll({
+        where: baseWhere,
+        attributes: ['id', 'unsur', 'korda', 'bidangId', 'tingkat_struktur', 'nama_pc', 'nama_pac', 'no_kta', 'kta_tanggal_mulai', 'kta_tanggal_berakhir'],
+        raw: true
+      }),
+      Anggota.findAll({
+        where: filteredWhere,
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'], required: false }],
+        order: [['id', 'ASC']]
+      })
+    ]);
+
+    let daftarAnggota = urutkanAnggotaDenganPcPac(
+      daftarAnggotaRaw.map(row => {
+        const plain = row.get ? row.get({ plain: true }) : row;
+        plain.umurHitung = hitungUmurDariTanggalLahir(plain.tanggal_lahir);
+        plain.tanggalLahirTampil = formatTanggalLahirTampil(plain.tanggal_lahir);
+        plain.ktaInfo = isSenkom
+          ? evaluasiStatusKta(plain.no_kta, plain.kta_tanggal_mulai, plain.kta_tanggal_berakhir)
+          : null;
+        return plain;
+      }),
+      isLdii
+    );
+
+    if (isSenkom && ktaStatusFilter && ktaStatusFilter !== 'all') {
+      daftarAnggota = daftarAnggota.filter(item => item.ktaInfo && item.ktaInfo.code === ktaStatusFilter);
+    }
+
+    const ringkasan = {
+      total: semuaAnggotaScope.length,
+      pembina: semuaAnggotaScope.filter(a => a.unsur === 'Pembina').length,
+      pimpinan: semuaAnggotaScope.filter(a => a.unsur === 'Ketua' || a.unsur === 'Wakil Ketua').length,
+      sekben: semuaAnggotaScope.filter(a => a.unsur === 'Sekretaris' || a.unsur === 'Bendahara').length,
+      bidang: semuaAnggotaScope.filter(a => a.unsur === 'Bidang').length,
+      anggota: semuaAnggotaScope.filter(a => a.unsur === 'Anggota').length
+    };
+
+    const daerahSet = new Set(DAERAH_STANDAR_OPTIONS);
+    const pcSet = new Set();
+    semuaAnggotaScope.forEach(a => {
+      const d = String(a.korda || '').trim().toUpperCase();
+      if (d) daerahSet.add(d);
+      const p = String(a.nama_pc || '').trim().toUpperCase();
+      if (p) pcSet.add(p);
+    });
+
+    const success_msg = req.session.success_msg || null;
+    const error_msg = req.session.error_msg || null;
+    delete req.session.success_msg;
+    delete req.session.error_msg;
+
+    return res.render('daftar_anggota', {
+      pengaturan,
+      userSession: user,
+      lembagaData,
+      isSenkom,
+      isLdii,
+      access,
+      semuaBidang,
+      daftarAnggota,
+      ringkasan,
+      daftarDaerah: Array.from(daerahSet),
+      daftarPc: Array.from(pcSet).sort((x, y) => x.localeCompare(y, 'id')),
+      unsurOptions: UNSUR_ANGGOTA_OPTIONS,
+      qFilter,
+      daerahFilter,
+      unsurFilter,
+      bidangFilter,
+      tingkatFilter,
+      pcFilter,
+      ktaStatusFilter,
+      success_msg,
+      error_msg
+    });
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota:', err);
+    return res.status(500).send('Terjadi kesalahan saat memuat Daftar Anggota: ' + err.message);
+  }
+});
+
+router.post('/anggota/tambah', isLoggedIn, (req, res) => {
+  uploadFotoAnggota(req, res, async (uploadErr) => {
+    try {
+      if (uploadErr) {
+        req.session.error_msg = uploadErr.code === 'LIMIT_FILE_SIZE'
+          ? 'Ukuran foto melebihi batas maksimal 100 KB (102.40 Kb).'
+          : uploadErr.message;
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      await ensureAnggotaTable();
+      const user = req.session.user;
+      const lembagaId = getActiveLembagaId(user);
+      const access = resolveAnggotaAccess(user);
+
+      if (!lembagaId || access.isReadOnly || access.lockedBidangId === -1) {
+        if (req.file) hapusFileFotoAnggota(req.file.filename);
+        req.session.error_msg = 'Akses ditolak. Akun Anda tidak memiliki izin menambah data anggota.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] });
+      const isSenkom = isSenkomLembaga(lembagaData);
+      const isLdii = isLdiiLembaga(lembagaData);
+
+      const nama_lengkap = String(req.body.nama_lengkap || '').trim();
+      if (!nama_lengkap) {
+        if (req.file) hapusFileFotoAnggota(req.file.filename);
+        req.session.error_msg = 'Nama lengkap anggota wajib diisi!';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      let targetBidangId = null;
+      if (access.lockedBidangId !== null) {
+        targetBidangId = access.lockedBidangId;
+      } else if (req.body.bidangId) {
+        const parsedB = parsePositiveInt(req.body.bidangId);
+        if (parsedB) {
+          const cekB = await Bidang.findOne({ where: { id: parsedB, lembagaId } });
+          if (cekB) targetBidangId = cekB.id;
+        }
+      }
+
+      const jabatanInput = String(req.body.jabatan || '').trim();
+      const unsur = access.lockedBidangId !== null
+        ? 'Bidang'
+        : klasifikasiUnsurJabatan(jabatanInput, req.body.unsur);
+
+      const daerahVal = String(req.body.daerah || req.body.korda || '').trim().toUpperCase() || null;
+      const nfcIdClean = normalizeNfcUid(req.body.nfc_id);
+
+      if (nfcIdClean) {
+        const dupNfc = await Anggota.findOne({
+          where: { lembagaId, nfc_id: nfcIdClean }
+        });
+        if (dupNfc) {
+          if (req.file) hapusFileFotoAnggota(req.file.filename);
+          req.session.error_msg = `ID NFC "${nfcIdClean}" sudah terdaftar pada anggota "${dupNfc.nama_lengkap}".`;
+          return res.redirect('/lembaga-admin/anggota');
+        }
+      }
+
+      const tingkatStruktur = (isLdii && access.isCentral)
+        ? (['DPD', 'PC', 'PAC'].includes(String(req.body.tingkat_struktur || '').toUpperCase()) ? String(req.body.tingkat_struktur).toUpperCase() : 'DPD')
+        : 'DPD';
+      const namaPcVal = (isLdii && (tingkatStruktur === 'PC' || tingkatStruktur === 'PAC'))
+        ? (normalisasiNamaWilayahLdii(req.body.nama_pc, /^PC\s+/i) || null)
+        : null;
+      const namaPacVal = (isLdii && tingkatStruktur === 'PAC')
+        ? (normalisasiNamaWilayahLdii(req.body.nama_pac, /^PAC\s+/i) || null)
+        : null;
+      const urutanPacVal = (isLdii && tingkatStruktur === 'PAC')
+        ? (parseInt(req.body.urutan_pac || '0', 10) || 0)
+        : 0;
+
+      await Anggota.create({
+        lembagaId,
+        bidangId: targetBidangId,
+        unsur,
+        tingkat_struktur: tingkatStruktur,
+        nama_pc: namaPcVal,
+        nama_pac: namaPacVal,
+        urutan_pac: urutanPacVal,
+        no_anggota: String(req.body.no_anggota || '').trim() || null,
+        nfc_id: nfcIdClean || null,
+        nfc_updated_at: nfcIdClean ? new Date() : null,
+        no_kta: isSenkom ? (String(req.body.no_kta || '').trim().toUpperCase() || null) : null,
+        kta_tanggal_mulai: isSenkom ? (String(req.body.kta_tanggal_mulai || '').trim() || null) : null,
+        kta_tanggal_berakhir: isSenkom ? (String(req.body.kta_tanggal_berakhir || '').trim() || null) : null,
+        nama_lengkap,
+        foto: req.file ? req.file.filename : null,
+        korda: daerahVal,
+        nik: String(req.body.nik || '').replace(/\s+/g, '').trim() || null,
+        tempat_lahir: String(req.body.tempat_lahir || '').trim() || null,
+        tanggal_lahir: String(req.body.tanggal_lahir || '').trim() || null,
+        golongan_darah: String(req.body.golongan_darah || '').trim().toUpperCase() || null,
+        jabatan: jabatanInput || unsur,
+        callsign: isSenkom ? (String(req.body.callsign || '').trim() || null) : null,
+        callsign_nas: isSenkom ? (String(req.body.callsign_nas || '').trim().toUpperCase() || null) : null,
+        no_hp: String(req.body.no_hp || '').trim() || null,
+        alamat: String(req.body.alamat || '').trim() || null
+      });
+
+      req.session.success_msg = `Data anggota "${nama_lengkap}" berhasil ditambahkan.`;
+      return res.redirect('/lembaga-admin/anggota');
+    } catch (err) {
+      if (req.file) hapusFileFotoAnggota(req.file.filename);
+      console.error('Error POST /lembaga-admin/anggota/tambah:', err);
+      req.session.error_msg = 'Gagal menyimpan data anggota: ' + err.message;
+      return res.redirect('/lembaga-admin/anggota');
+    }
+  });
+});
+
+router.post('/anggota/edit/:id', isLoggedIn, (req, res) => {
+  uploadFotoAnggota(req, res, async (uploadErr) => {
+    try {
+      if (uploadErr) {
+        req.session.error_msg = uploadErr.code === 'LIMIT_FILE_SIZE'
+          ? 'Ukuran foto melebihi batas maksimal 100 KB (102.40 Kb).'
+          : uploadErr.message;
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      await ensureAnggotaTable();
+      const user = req.session.user;
+      const lembagaId = getActiveLembagaId(user);
+      const access = resolveAnggotaAccess(user);
+      const anggotaId = parsePositiveInt(req.params.id);
+
+      if (!lembagaId || !anggotaId || access.isReadOnly || access.lockedBidangId === -1) {
+        if (req.file) hapusFileFotoAnggota(req.file.filename);
+        req.session.error_msg = 'Akses ditolak.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] });
+      const isSenkom = isSenkomLembaga(lembagaData);
+      const isLdii = isLdiiLembaga(lembagaData);
+
+      const whereFind = { id: anggotaId, lembagaId };
+      if (access.lockedBidangId !== null) {
+        whereFind.bidangId = access.lockedBidangId;
+      }
+
+      const item = await Anggota.findOne({ where: whereFind });
+      if (!item) {
+        if (req.file) hapusFileFotoAnggota(req.file.filename);
+        req.session.error_msg = 'Data anggota tidak ditemukan atau berada di luar wewenang bidang Anda.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      const nama_lengkap = String(req.body.nama_lengkap || '').trim();
+      if (!nama_lengkap) {
+        if (req.file) hapusFileFotoAnggota(req.file.filename);
+        req.session.error_msg = 'Nama lengkap wajib diisi.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      let targetBidangId = item.bidangId;
+      if (access.lockedBidangId !== null) {
+        targetBidangId = access.lockedBidangId;
+      } else if (req.body.bidangId === '' || req.body.bidangId === 'none') {
+        targetBidangId = null;
+      } else if (req.body.bidangId) {
+        const parsedB = parsePositiveInt(req.body.bidangId);
+        if (parsedB) {
+          const cekB = await Bidang.findOne({ where: { id: parsedB, lembagaId } });
+          if (cekB) targetBidangId = cekB.id;
+        }
+      }
+
+      const jabatanInput = String(req.body.jabatan || '').trim();
+      const unsur = access.lockedBidangId !== null
+        ? 'Bidang'
+        : klasifikasiUnsurJabatan(jabatanInput, req.body.unsur);
+
+      let fotoBaru = item.foto;
+      if (req.file) {
+        if (item.foto) hapusFileFotoAnggota(item.foto);
+        fotoBaru = req.file.filename;
+      } else if (req.body.hapus_foto === '1') {
+        if (item.foto) hapusFileFotoAnggota(item.foto);
+        fotoBaru = null;
+      }
+
+      const daerahVal = String(req.body.daerah || req.body.korda || '').trim().toUpperCase() || null;
+      const nfcIdClean = normalizeNfcUid(req.body.nfc_id);
+
+      if (nfcIdClean) {
+        const dupNfc = await Anggota.findOne({
+          where: { lembagaId, nfc_id: nfcIdClean, id: { [Op.ne]: item.id } }
+        });
+        if (dupNfc) {
+          if (req.file) hapusFileFotoAnggota(req.file.filename);
+          req.session.error_msg = `ID NFC "${nfcIdClean}" sudah digunakan oleh anggota "${dupNfc.nama_lengkap}".`;
+          return res.redirect('/lembaga-admin/anggota');
+        }
+      }
+
+      const nfcBerubah = (nfcIdClean || null) !== (item.nfc_id || null);
+
+      const tingkatStruktur = isLdii
+        ? (['DPD', 'PC', 'PAC'].includes(String(req.body.tingkat_struktur || '').toUpperCase()) ? String(req.body.tingkat_struktur).toUpperCase() : (item.tingkat_struktur || 'DPD'))
+        : (item.tingkat_struktur || 'DPD');
+      const namaPcVal = (isLdii && (tingkatStruktur === 'PC' || tingkatStruktur === 'PAC'))
+        ? (normalisasiNamaWilayahLdii(req.body.nama_pc, /^PC\s+/i) || null)
+        : null;
+      const namaPacVal = (isLdii && tingkatStruktur === 'PAC')
+        ? (normalisasiNamaWilayahLdii(req.body.nama_pac, /^PAC\s+/i) || null)
+        : null;
+      const urutanPacVal = (isLdii && tingkatStruktur === 'PAC')
+        ? (parseInt(req.body.urutan_pac || '0', 10) || 0)
+        : 0;
+
+      await item.update({
+        bidangId: targetBidangId,
+        unsur,
+        tingkat_struktur: tingkatStruktur,
+        nama_pc: namaPcVal,
+        nama_pac: namaPacVal,
+        urutan_pac: urutanPacVal,
+        no_anggota: String(req.body.no_anggota || '').trim() || null,
+        nfc_id: nfcIdClean || null,
+        nfc_updated_at: nfcBerubah ? (nfcIdClean ? new Date() : null) : item.nfc_updated_at,
+        no_kta: isSenkom ? (String(req.body.no_kta || '').trim().toUpperCase() || null) : null,
+        kta_tanggal_mulai: isSenkom ? (String(req.body.kta_tanggal_mulai || '').trim() || null) : null,
+        kta_tanggal_berakhir: isSenkom ? (String(req.body.kta_tanggal_berakhir || '').trim() || null) : null,
+        nama_lengkap,
+        foto: fotoBaru,
+        korda: daerahVal,
+        nik: String(req.body.nik || '').replace(/\s+/g, '').trim() || null,
+        tempat_lahir: String(req.body.tempat_lahir || '').trim() || null,
+        tanggal_lahir: String(req.body.tanggal_lahir || '').trim() || null,
+        golongan_darah: String(req.body.golongan_darah || '').trim().toUpperCase() || null,
+        jabatan: jabatanInput || unsur,
+        callsign: isSenkom ? (String(req.body.callsign || '').trim() || null) : null,
+        callsign_nas: isSenkom ? (String(req.body.callsign_nas || '').trim().toUpperCase() || null) : null,
+        no_hp: String(req.body.no_hp || '').trim() || null,
+        alamat: String(req.body.alamat || '').trim() || null
+      });
+
+      req.session.success_msg = `Data anggota "${nama_lengkap}" berhasil diperbarui.`;
+      return res.redirect('/lembaga-admin/anggota');
+    } catch (err) {
+      if (req.file) hapusFileFotoAnggota(req.file.filename);
+      console.error('Error POST /lembaga-admin/anggota/edit:', err);
+      req.session.error_msg = 'Gagal memperbarui data anggota: ' + err.message;
+      return res.redirect('/lembaga-admin/anggota');
+    }
+  });
+});
+
+router.post('/anggota/hapus/:id', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const anggotaId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !anggotaId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const whereFind = { id: anggotaId, lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereFind.bidangId = access.lockedBidangId;
+    }
+
+    const item = await Anggota.findOne({ where: whereFind });
+    if (!item) {
+      req.session.error_msg = 'Data anggota tidak ditemukan.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const nama = item.nama_lengkap;
+    if (item.foto) hapusFileFotoAnggota(item.foto);
+    await item.destroy();
+    req.session.success_msg = `Data anggota "${nama}" berhasil dihapus.`;
+    return res.redirect('/lembaga-admin/anggota');
+  } catch (err) {
+    console.error('Error POST /lembaga-admin/anggota/hapus:', err);
+    req.session.error_msg = 'Gagal menghapus data anggota: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota');
+  }
+});
+
+router.post('/anggota/bulk-action', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || !access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Pengelolaan kesatuan PC & PAC hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const rawIds = Array.isArray(req.body.selected_ids)
+      ? req.body.selected_ids
+      : (req.body.selected_ids ? String(req.body.selected_ids).split(',') : []);
+    const ids = Array.from(new Set(rawIds.map(v => parsePositiveInt(v)).filter(Boolean)));
+
+    if (ids.length === 0) {
+      req.session.error_msg = 'Pilih minimal satu anggota melalui checklist terlebih dahulu.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const whereTarget = { id: ids, lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereTarget.bidangId = access.lockedBidangId;
+    }
+
+    const bulkType = String(req.body.bulk_type || '').trim();
+    if (bulkType === 'hapus') {
+      const itemsToDelete = await Anggota.findAll({ where: whereTarget, attributes: ['id', 'foto'], raw: true });
+      itemsToDelete.forEach(it => { if (it.foto) hapusFileFotoAnggota(it.foto); });
+      const deleted = await Anggota.destroy({ where: whereTarget });
+      req.session.success_msg = `${deleted} data anggota tercentang berhasil dihapus.`;
+    } else if (bulkType === 'set_bidang' && access.lockedBidangId === null) {
+      const valBidang = String(req.body.bulk_bidangId || '').trim();
+      let newBidangId = null;
+      if (valBidang && valBidang !== 'none') {
+        const parsedB = parsePositiveInt(valBidang);
+        if (parsedB) {
+          const cekB = await Bidang.findOne({ where: { id: parsedB, lembagaId } });
+          if (cekB) newBidangId = cekB.id;
+        }
+      }
+      const [updated] = await Anggota.update({ bidangId: newBidangId }, { where: whereTarget });
+      req.session.success_msg = `Penugasan bidang untuk ${updated} anggota tercentang berhasil diperbarui.`;
+    } else if (bulkType === 'set_daerah' || bulkType === 'set_korda') {
+      const newDaerah = String(req.body.bulk_daerah || req.body.bulk_korda || '').trim().toUpperCase() || null;
+      const [updated] = await Anggota.update({ korda: newDaerah }, { where: whereTarget });
+      req.session.success_msg = `Daerah untuk ${updated} anggota tercentang berhasil diubah menjadi "${newDaerah || '-'}".`;
+    } else if (bulkType === 'set_unsur' && access.lockedBidangId === null) {
+      const newUnsur = klasifikasiUnsurJabatan('', req.body.bulk_unsur);
+      const [updated] = await Anggota.update({ unsur: newUnsur }, { where: whereTarget });
+      req.session.success_msg = `Unsur jabatan untuk ${updated} anggota tercentang berhasil diubah menjadi "${newUnsur}".`;
+    } else {
+      req.session.error_msg = 'Aksi checklist tidak dikenali atau tidak diizinkan.';
+    }
+
+    return res.redirect('/lembaga-admin/anggota');
+  } catch (err) {
+    console.error('Error POST /lembaga-admin/anggota/bulk-action:', err);
+    req.session.error_msg = 'Gagal memproses aksi checklist: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota');
+  }
+});
+
+router.get('/anggota/template-excel', isLoggedIn, async (req, res) => {
+  try {
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    if (!lembagaId || !access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Template dan Import/Export Excel hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+    const lembaga = await Lembaga.findByPk(lembagaId, { attributes: ['nama_organisasi'] });
+    const isSenkom = isSenkomLembaga(lembaga);
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Template Anggota');
+
+    const headers = isSenkom
+      ? [
+          'NO', 'NAMA', 'ID NFC', 'NO. KTA', 'TANGGAL MULAI KTA', 'TANGGAL BERAKHIR KTA',
+          'DAERAH', 'NIK', 'TEMPAT LAHIR', 'TANGGAL LAHIR', 'GOL DARAH',
+          'JABATAN', 'BIDANG', 'Callsign', 'Callsignnas', 'NO. TELP/HP', 'ALAMAT'
+        ]
+      : [
+          'NO', 'NAMA', 'ID NFC', 'DAERAH', 'NIK',
+          'TEMPAT LAHIR', 'TANGGAL LAHIR', 'GOL DARAH',
+          'JABATAN', 'BIDANG', 'NO. TELP/HP', 'ALAMAT'
+        ];
+
+    const headerRow = ws.addRow(headers);
+    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+    headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
+    headerRow.height = 24;
+
+    if (isSenkom) {
+      ws.addRow([
+        '001', 'Contoh Nama Pengurus', '04A1B2C3D4', 'KTA-00234-16', '11/06/2024', '11/06/2027',
+        'KOTA', '3517010101800001', 'Jombang', '20/10/1977', 'O',
+        'Wakil Ketua', '', '03.02 C', 'S16AKB', '081252414414', 'Ds. Glagahan Kec. Perak Kab. Jombang'
+      ]);
+      ws.columns = [
+        { width: 9 }, { width: 32 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 20 },
+        { width: 14 }, { width: 20 }, { width: 16 }, { width: 15 }, { width: 11 },
+        { width: 38 }, { width: 28 }, { width: 12 }, { width: 14 }, { width: 17 }, { width: 42 }
+      ];
+    } else {
+      ws.addRow([
+        '001', 'Contoh Nama Pengurus', '04A1B2C3D4', 'KOTA', '3517010101800001',
+        'Jombang', '20/10/1977', 'O',
+        'Wakil Ketua', '', '081252414414', 'Ds. Glagahan Kec. Perak Kab. Jombang'
+      ]);
+      ws.columns = [
+        { width: 9 }, { width: 32 }, { width: 16 }, { width: 14 }, { width: 20 },
+        { width: 16 }, { width: 15 }, { width: 11 }, { width: 38 }, { width: 28 },
+        { width: 17 }, { width: 42 }
+      ];
+    }
+
+    const namaFile = `Template_Import_Anggota_${String((lembaga && lembaga.nama_organisasi) || 'Lembaga').replace(/[^a-zA-Z0-9]+/g, '_')}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${namaFile}"`);
+    await wb.xlsx.write(res);
+    return res.end();
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/template-excel:', err);
+    return res.status(500).send('Gagal membuat template Excel: ' + err.message);
+  }
+});
+
+router.get('/anggota/export-excel', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return res.redirect('/lembaga-admin/anggota');
+
+    const access = resolveAnggotaAccess(user);
+    if (!access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Fitur Export Excel hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+    const lembaga = await Lembaga.findByPk(lembagaId, { attributes: ['nama_organisasi'] });
+    const isSenkom = isSenkomLembaga(lembaga);
+
+    const whereExport = { lembagaId };
+    const idsRaw = String(req.query.ids || '').trim();
+    if (idsRaw) {
+      const selectedIds = idsRaw.split(',').map(v => parsePositiveInt(v)).filter(Boolean);
+      if (selectedIds.length > 0) {
+        whereExport.id = selectedIds;
+      }
+    } else {
+      const daerahFilter = String(req.query.daerah || req.query.korda || 'all').trim();
+      const unsurFilter = String(req.query.unsur || 'all').trim();
+      const bidangFilter = String(req.query.bidangId || 'all').trim();
+      const qFilter = String(req.query.q || '').trim();
+
+      if (daerahFilter && daerahFilter !== 'all') whereExport.korda = daerahFilter;
+      if (unsurFilter && unsurFilter !== 'all') whereExport.unsur = unsurFilter;
+      if (bidangFilter && bidangFilter !== 'all') {
+        if (bidangFilter === 'none') whereExport.bidangId = null;
+        else {
+          const bId = parsePositiveInt(bidangFilter);
+          if (bId) whereExport.bidangId = bId;
+        }
+      }
+      if (qFilter) {
+        const searchClauses = [
+          { nama_lengkap: { [Op.iLike]: `%${qFilter}%` } },
+          { nik: { [Op.iLike]: `%${qFilter}%` } },
+          { jabatan: { [Op.iLike]: `%${qFilter}%` } },
+          { no_hp: { [Op.iLike]: `%${qFilter}%` } }
+        ];
+        if (isSenkom) {
+          searchClauses.push(
+            { no_kta: { [Op.iLike]: `%${qFilter}%` } },
+            { callsign: { [Op.iLike]: `%${qFilter}%` } },
+            { callsign_nas: { [Op.iLike]: `%${qFilter}%` } }
+          );
+        }
+        whereExport[Op.or] = searchClauses;
+      }
+    }
+
+    const rows = await Anggota.findAll({
+      where: whereExport,
+      include: [{ model: Bidang, as: 'Bidang', attributes: ['nama_bidang'], required: false }],
+      order: [['id', 'ASC']]
+    });
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Daftar Anggota');
+
+    const headers = isSenkom
+      ? [
+          'NO', 'NAMA', 'ID NFC', 'NO. KTA', 'TANGGAL MULAI KTA', 'TANGGAL BERAKHIR KTA', 'STATUS KTA',
+          'DAERAH', 'NIK', 'TEMPAT LAHIR', 'TANGGAL LAHIR', 'UMUR (THN)', 'GOL DARAH',
+          'JABATAN', 'BIDANG', 'Callsign', 'Callsignnas', 'NO. TELP/HP', 'ALAMAT'
+        ]
+      : [
+          'NO', 'NAMA', 'ID NFC', 'DAERAH', 'NIK',
+          'TEMPAT LAHIR', 'TANGGAL LAHIR', 'UMUR (THN)', 'GOL DARAH',
+          'JABATAN', 'BIDANG', 'NO. TELP/HP', 'ALAMAT'
+        ];
+
+    const headerRow = ws.addRow(headers);
+    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+    headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    headerRow.height = 26;
+
+    const daerahColorMap = {
+      MUHAJIR: 'FFF472B6',
+      KOTA: 'FF38BDF8',
+      TIMUR: 'FF4ADE80',
+      BARAT: 'FFE7D3B0',
+      SELATAN: 'FFFB923C',
+      KESAMBEN: 'FFFACC15',
+      UTARA: 'FFA78BFA'
+    };
+
+    const daerahColIdx = isSenkom ? 8 : 4;
+
+    rows.forEach((item, idx) => {
+      const umur = hitungUmurDariTanggalLahir(item.tanggal_lahir);
+      const ktaStatus = isSenkom
+        ? evaluasiStatusKta(item.no_kta, item.kta_tanggal_mulai, item.kta_tanggal_berakhir)
+        : null;
+
+      const rowValues = isSenkom
+        ? [
+            item.no_anggota || String(idx + 1),
+            item.nama_lengkap || '',
+            item.nfc_id || '',
+            item.no_kta || '',
+            formatTanggalLahirTampil(item.kta_tanggal_mulai) || '',
+            formatTanggalLahirTampil(item.kta_tanggal_berakhir) || '',
+            ktaStatus ? ktaStatus.label : '',
+            item.korda || '',
+            item.nik || '',
+            item.tempat_lahir || '',
+            formatTanggalLahirTampil(item.tanggal_lahir) || '',
+            umur !== null ? umur : '',
+            item.golongan_darah || '',
+            item.jabatan || item.unsur || '',
+            item.Bidang ? item.Bidang.nama_bidang : '',
+            item.callsign || '',
+            item.callsign_nas || '',
+            item.no_hp || '',
+            item.alamat || ''
+          ]
+        : [
+            item.no_anggota || String(idx + 1),
+            item.nama_lengkap || '',
+            item.nfc_id || '',
+            item.korda || '',
+            item.nik || '',
+            item.tempat_lahir || '',
+            formatTanggalLahirTampil(item.tanggal_lahir) || '',
+            umur !== null ? umur : '',
+            item.golongan_darah || '',
+            item.jabatan || item.unsur || '',
+            item.Bidang ? item.Bidang.nama_bidang : '',
+            item.no_hp || '',
+            item.alamat || ''
+          ];
+
+      const r = ws.addRow(rowValues);
+      r.eachCell((cell) => {
+        cell.border = {
+          top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+        };
+        cell.alignment = { vertical: 'middle' };
+      });
+      const daerahUpper = String(item.korda || '').trim().toUpperCase();
+      if (daerahColorMap[daerahUpper]) {
+        const dCell = r.getCell(daerahColIdx);
+        dCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: daerahColorMap[daerahUpper] } };
+        dCell.font = { bold: true };
+      }
+    });
+
+    ws.columns = isSenkom
+      ? [
+          { width: 9 }, { width: 32 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 20 }, { width: 18 },
+          { width: 14 }, { width: 20 }, { width: 16 }, { width: 15 }, { width: 12 }, { width: 11 },
+          { width: 38 }, { width: 28 }, { width: 12 }, { width: 14 }, { width: 17 }, { width: 44 }
+        ]
+      : [
+          { width: 9 }, { width: 32 }, { width: 16 }, { width: 14 }, { width: 20 },
+          { width: 16 }, { width: 15 }, { width: 12 }, { width: 11 }, { width: 38 },
+          { width: 28 }, { width: 17 }, { width: 44 }
+        ];
+
+    const namaFile = `Daftar_Anggota_${String((lembaga && lembaga.nama_organisasi) || 'Lembaga').replace(/[^a-zA-Z0-9]+/g, '_')}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${namaFile}"`);
+    await wb.xlsx.write(res);
+    return res.end();
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/export-excel:', err);
+    return res.status(500).send('Gagal mengekspor data ke Excel: ' + err.message);
+  }
+});
+
+router.post('/anggota/import-excel', isLoggedIn, (req, res) => {
+  uploadExcelAnggota(req, res, async (uploadErr) => {
+    try {
+      if (uploadErr) {
+        req.session.error_msg = uploadErr.message;
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      await ensureAnggotaTable();
+      const user = req.session.user;
+      const lembagaId = getActiveLembagaId(user);
+      const access = resolveAnggotaAccess(user);
+
+      if (!lembagaId || !access.isCentral) {
+        req.session.error_msg = 'Akses ditolak. Fitur Import Excel hanya tersedia untuk Admin dan Sekretaris.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      if (!req.file || !req.file.buffer) {
+        req.session.error_msg = 'Pilih file Excel (.xlsx) terlebih dahulu sebelum mengimpor.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] });
+      const isSenkom = isSenkomLembaga(lembagaData);
+
+      const pengaturan = await getCachedPengaturan();
+      const tahunAktifInt = getTahunAktifInt(pengaturan);
+      const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
+      const modeUpdateDuplikat = String(req.body.mode_duplikat || 'update').trim() === 'update';
+
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(req.file.buffer);
+      const ws = wb.worksheets[0];
+      if (!ws) {
+        req.session.error_msg = 'Sheet pertama pada file Excel kosong.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      let headerRowNum = 1;
+      const colMap = {};
+      ws.eachRow((row, rowNumber) => {
+        if (Object.keys(colMap).length > 0) return;
+        const tempMap = {};
+        row.eachCell((cell, colNumber) => {
+          const h = ekstrakTeksSelExcel(cell.value).toLowerCase().replace(/\s+/g, ' ').trim();
+          if (h === 'no' || h === 'no anggota' || h === 'no.') tempMap.no = colNumber;
+          else if (h === 'nama' || h === 'nama lengkap') tempMap.nama = colNumber;
+          else if (h.includes('nfc')) tempMap.nfc_id = colNumber;
+          else if (h.includes('kta') && !h.includes('mulai') && !h.includes('berakhir') && !h.includes('status')) tempMap.no_kta = colNumber;
+          else if (h.includes('mulai')) tempMap.kta_mulai = colNumber;
+          else if (h.includes('berakhir')) tempMap.kta_berakhir = colNumber;
+          else if (h === 'daerah' || h === 'korda') tempMap.daerah = colNumber;
+          else if (h === 'nik') tempMap.nik = colNumber;
+          else if (h.includes('tempat') && h.includes('lahir')) tempMap.tempat_lahir = colNumber;
+          else if (h.includes('tanggal') && h.includes('lahir')) tempMap.tanggal_lahir = colNumber;
+          else if (h === 'tempat') tempMap.tempat_lahir = colNumber;
+          else if (h.includes('gol') && h.includes('darah')) tempMap.gol_darah = colNumber;
+          else if (h === 'jabatan') tempMap.jabatan = colNumber;
+          else if (h === 'bidang') tempMap.bidang = colNumber;
+          else if (h === 'callsign') tempMap.callsign = colNumber;
+          else if (h.includes('callsignnas') || h.includes('callsign nas')) tempMap.callsign_nas = colNumber;
+          else if (h.includes('telp') || h.includes('hp')) tempMap.no_hp = colNumber;
+          else if (h === 'alamat') tempMap.alamat = colNumber;
+        });
+        if (tempMap.nama) {
+          headerRowNum = rowNumber;
+          Object.assign(colMap, tempMap);
+        }
+      });
+
+      if (!colMap.nama) {
+        req.session.error_msg = 'Kolom "NAMA" tidak ditemukan di file Excel. Pastikan menggunakan format kolom yang sesuai.';
+        return res.redirect('/lembaga-admin/anggota');
+      }
+
+      let jumlahBaru = 0;
+      let jumlahUpdate = 0;
+
+      for (let rIdx = headerRowNum + 1; rIdx <= ws.rowCount; rIdx++) {
+        const row = ws.getRow(rIdx);
+        const nama = ekstrakTeksSelExcel(row.getCell(colMap.nama).value);
+        if (!nama || nama.toLowerCase() === 'nama') continue;
+
+        const noAnggota = colMap.no ? ekstrakTeksSelExcel(row.getCell(colMap.no).value) : '';
+        const nfcIdExcel = colMap.nfc_id ? normalizeNfcUid(ekstrakTeksSelExcel(row.getCell(colMap.nfc_id).value)) : '';
+        const noKta = (isSenkom && colMap.no_kta) ? ekstrakTeksSelExcel(row.getCell(colMap.no_kta).value).toUpperCase() : '';
+        const ktaMulai = (isSenkom && colMap.kta_mulai) ? formatTanggalExcel(row.getCell(colMap.kta_mulai).value) : '';
+        const ktaBerakhir = (isSenkom && colMap.kta_berakhir) ? formatTanggalExcel(row.getCell(colMap.kta_berakhir).value) : '';
+        const daerahVal = colMap.daerah ? ekstrakTeksSelExcel(row.getCell(colMap.daerah).value).toUpperCase() : '';
+        const nikRaw = colMap.nik ? ekstrakTeksSelExcel(row.getCell(colMap.nik).value).replace(/\s+/g, '') : '';
+        const tempatLahir = colMap.tempat_lahir ? ekstrakTeksSelExcel(row.getCell(colMap.tempat_lahir).value) : '';
+        const tanggalLahir = colMap.tanggal_lahir ? formatTanggalExcel(row.getCell(colMap.tanggal_lahir).value) : '';
+        const golDarah = colMap.gol_darah ? ekstrakTeksSelExcel(row.getCell(colMap.gol_darah).value).toUpperCase() : '';
+        const jabatanVal = colMap.jabatan ? ekstrakTeksSelExcel(row.getCell(colMap.jabatan).value) : '';
+        const bidangExcelVal = colMap.bidang ? ekstrakTeksSelExcel(row.getCell(colMap.bidang).value) : '';
+        const callsignVal = (isSenkom && colMap.callsign) ? ekstrakTeksSelExcel(row.getCell(colMap.callsign).value) : '';
+        const callsignNasVal = (isSenkom && colMap.callsign_nas) ? ekstrakTeksSelExcel(row.getCell(colMap.callsign_nas).value).toUpperCase() : '';
+        const noHpVal = colMap.no_hp ? ekstrakTeksSelExcel(row.getCell(colMap.no_hp).value) : '';
+        const alamatVal = colMap.alamat ? ekstrakTeksSelExcel(row.getCell(colMap.alamat).value) : '';
+
+        const targetBidangId = cocokkanBidangDariTeks(semuaBidang, bidangExcelVal, jabatanVal);
+        const unsurVal = klasifikasiUnsurJabatan(jabatanVal, '');
+
+        const payload = {
+          lembagaId,
+          bidangId: targetBidangId,
+          unsur: unsurVal,
+          no_anggota: noAnggota || null,
+          ...(nfcIdExcel ? { nfc_id: nfcIdExcel, nfc_updated_at: new Date() } : {}),
+          no_kta: isSenkom ? (noKta || null) : null,
+          kta_tanggal_mulai: isSenkom ? (ktaMulai || null) : null,
+          kta_tanggal_berakhir: isSenkom ? (ktaBerakhir || null) : null,
+          nama_lengkap: nama,
+          korda: daerahVal || null,
+          nik: nikRaw || null,
+          tempat_lahir: tempatLahir || null,
+          tanggal_lahir: tanggalLahir || null,
+          golongan_darah: golDarah || null,
+          jabatan: jabatanVal || unsurVal,
+          callsign: isSenkom ? (callsignVal || null) : null,
+          callsign_nas: isSenkom ? (callsignNasVal || null) : null,
+          no_hp: noHpVal || null,
+          alamat: alamatVal || null
+        };
+
+        let existing = null;
+        if (modeUpdateDuplikat) {
+          const dupClauses = [];
+          if (nikRaw) dupClauses.push({ nik: nikRaw });
+          if (isSenkom && noKta) dupClauses.push({ no_kta: noKta });
+          if (noAnggota) dupClauses.push({ no_anggota: noAnggota, nama_lengkap: nama });
+          if (!nikRaw && !(isSenkom && noKta) && !noAnggota) dupClauses.push({ nama_lengkap: nama });
+
+          existing = await Anggota.findOne({ where: { lembagaId, [Op.or]: dupClauses } });
+        }
+
+        if (existing) {
+          await existing.update(payload);
+          jumlahUpdate += 1;
+        } else {
+          await Anggota.create(payload);
+          jumlahBaru += 1;
+        }
+      }
+
+      req.session.success_msg = `Import Excel selesai: ${jumlahBaru} data baru ditambahkan, ${jumlahUpdate} data diperbarui.`;
+      return res.redirect('/lembaga-admin/anggota');
+    } catch (err) {
+      console.error('Error POST /lembaga-admin/anggota/import-excel:', err);
+      req.session.error_msg = 'Gagal mengimpor file Excel: ' + err.message;
+      return res.redirect('/lembaga-admin/anggota');
+    }
+  });
+});
+
+// =========================================================================
+// SUB-MENU MANAJEMEN ANGGOTA: PRESENSI KEGIATAN, SMARTCARD & LAPORAN REKAP
+// =========================================================================
+let presensiTablesReady = false;
+async function ensurePresensiTables() {
+  if (presensiTablesReady) return;
+  await ensureAnggotaTable();
+  const qi = Lembaga.sequelize.getQueryInterface();
+  const { DataTypes } = require('sequelize');
+
+  try {
+    const lembagaCols = await qi.describeTable('Lembagas');
+    if (!lembagaCols.smartcard_bg_depan) await qi.addColumn('Lembagas', 'smartcard_bg_depan', { type: DataTypes.STRING, allowNull: true });
+    if (!lembagaCols.smartcard_bg_belakang) await qi.addColumn('Lembagas', 'smartcard_bg_belakang', { type: DataTypes.STRING, allowNull: true });
+    if (!lembagaCols.smartcard_orientasi) await qi.addColumn('Lembagas', 'smartcard_orientasi', { type: DataTypes.STRING, allowNull: false, defaultValue: 'portrait' });
+    if (!lembagaCols.smartcard_kode_tipe) await qi.addColumn('Lembagas', 'smartcard_kode_tipe', { type: DataTypes.STRING, allowNull: false, defaultValue: 'qr' });
+    if (!lembagaCols.smartcard_warna_utama) await qi.addColumn('Lembagas', 'smartcard_warna_utama', { type: DataTypes.STRING, allowNull: false, defaultValue: '#1e3a8a' });
+    if (!lembagaCols.smartcard_warna_teks) await qi.addColumn('Lembagas', 'smartcard_warna_teks', { type: DataTypes.STRING, allowNull: false, defaultValue: '#0f172a' });
+  } catch (e) {
+    console.warn('Info kolom Lembagas:', e.message);
+  }
+
+  if (KegiatanPresensi) await KegiatanPresensi.sync();
+  if (PresensiDetail) {
+    await PresensiDetail.sync();
+    try {
+      const detCols = await qi.describeTable('PresensiDetails');
+      if (!detCols.mesin_kode) {
+        await qi.addColumn('PresensiDetails', 'mesin_kode', { type: DataTypes.STRING, allowNull: true });
+      }
+    } catch (e) {
+      console.warn('Info kolom PresensiDetails:', e.message);
+    }
+  }
+  if (MesinPresensi) await MesinPresensi.sync();
+  presensiTablesReady = true;
+}
+
+const smartcardTemplateDir = path.join(__dirname, '../public/uploads/smartcard');
+if (!fs.existsSync(smartcardTemplateDir)) {
+  fs.mkdirSync(smartcardTemplateDir, { recursive: true });
+}
+
+const uploadSmartcardDesain = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, smartcardTemplateDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.png';
+      cb(null, 'sc-tpl-' + Date.now() + '-' + Math.round(Math.random() * 1e9) + ext);
+    }
+  }),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const okExt = /\.(jpe?g|png|webp)$/i.test(path.extname(file.originalname || ''));
+    const okMime = /^image\/(jpeg|png|webp)$/i.test(file.mimetype || '');
+    if (okExt && okMime) return cb(null, true);
+    return cb(new Error('Format template desain tidak valid! Gunakan PNG, JPG, atau WEBP maksimal 2 MB.'));
+  }
+}).fields([
+  { name: 'bg_depan', maxCount: 1 },
+  { name: 'bg_belakang', maxCount: 1 }
+]);
+
+function hapusFileTemplateSmartcard(namaFile) {
+  if (!namaFile) return;
+  try {
+    const p = path.join(smartcardTemplateDir, path.basename(String(namaFile)));
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  } catch (e) {
+    console.warn('Warning hapusFileTemplateSmartcard:', e.message);
+  }
+}
+
+const JENIS_KEGIATAN_OPTIONS = [
+  'Musyawarah',
+  'Konsolidasi',
+  'Rapat Pengurus',
+  'Pelatihan / Diklat',
+  'Kegiatan Rutin',
+  'Lainnya'
+];
+
+function buatKodeQrAnggota(lembagaId, anggotaId) {
+  return `ANG-${Number(lembagaId)}-${Number(anggotaId)}`;
+}
+
+function formatJamWib(dateObj) {
+  if (!dateObj) return '-';
+  const d = new Date(dateObj);
+  if (isNaN(d.getTime())) return '-';
+  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function bangunFilterPesertaKegiatan(lembagaId, access, kegiatan) {
+  const wherePeserta = { lembagaId };
+  if (access.lockedBidangId !== null) {
+    wherePeserta.bidangId = access.lockedBidangId;
+  } else if (kegiatan && kegiatan.bidangId) {
+    wherePeserta.bidangId = kegiatan.bidangId;
+  }
+
+  if (kegiatan) {
+    const tUnsur = String(kegiatan.target_unsur || 'Semua').trim();
+    if (tUnsur && tUnsur !== 'Semua') {
+      if (tUnsur === 'Pimpinan') {
+        wherePeserta.unsur = { [Op.in]: ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara'] };
+      } else if (tUnsur === 'Pengurus Inti & Bidang') {
+        wherePeserta.unsur = { [Op.in]: ['Pembina', 'Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Bidang'] };
+      } else {
+        wherePeserta.unsur = tUnsur;
+      }
+    }
+
+    const tDaerah = String(kegiatan.target_daerah || 'Semua').trim();
+    if (tDaerah && tDaerah !== 'Semua') {
+      wherePeserta.korda = tDaerah.toUpperCase();
+    }
+  }
+  return wherePeserta;
+}
+
+// --- ENDPOINT KESATUAN ENTRI & UPDATE PC + PAC (KHUSUS LDII) ---
+router.get('/anggota/pc-pac/detail', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return res.status(401).json({ ok: false, message: 'Sesi tidak valid.' });
+
+    const namaPc = normalisasiNamaWilayahLdii(req.query.pc, /^PC\s+/i);
+    if (!namaPc) {
+      return res.json({ ok: true, pc: null, pacs: [] });
+    }
+
+    const rows = await Anggota.findAll({
+      where: {
+        lembagaId,
+        nama_pc: namaPc,
+        tingkat_struktur: { [Op.in]: ['PC', 'PAC'] }
+      },
+      order: [['id', 'ASC']],
+      raw: true
+    });
+
+    const sorted = urutkanAnggotaDenganPcPac(rows, true);
+    const pcRows = sorted.filter(r => String(r.tingkat_struktur).toUpperCase() === 'PC');
+    const pacRows = sorted.filter(r => String(r.tingkat_struktur).toUpperCase() === 'PAC');
+
+    const pcKetua = pcRows.find(r => String(r.jabatan || r.unsur).toLowerCase().includes('ketua') && !String(r.jabatan || '').toLowerCase().includes('wakil')) || pcRows[0] || null;
+    const pcSekretaris = pcRows.find(r => String(r.jabatan || r.unsur).toLowerCase().includes('sekretaris')) || pcRows[1] || null;
+
+    const pacGroupedMap = new Map();
+    pacRows.forEach(r => {
+      const pacKey = normalisasiNamaWilayahLdii(r.nama_pac, /^PAC\s+/i) || 'TANPA_NAMA';
+      if (!pacGroupedMap.has(pacKey)) {
+        pacGroupedMap.set(pacKey, {
+          nama_pac: pacKey,
+          urutan_pac: Number(r.urutan_pac || 0),
+          ketua: null,
+          sekretaris: null
+        });
+      }
+      const grp = pacGroupedMap.get(pacKey);
+      const jabLow = String(r.jabatan || r.unsur || '').toLowerCase();
+      if (jabLow.includes('sekretaris')) {
+        grp.sekretaris = r;
+      } else if (!grp.ketua) {
+        grp.ketua = r;
+      } else if (!grp.sekretaris) {
+        grp.sekretaris = r;
+      }
+    });
+
+    const pacs = Array.from(pacGroupedMap.values()).sort((a, b) => (a.urutan_pac - b.urutan_pac));
+    const daerahPc = (pcKetua && pcKetua.korda) || (pcSekretaris && pcSekretaris.korda) || (pacRows[0] && pacRows[0].korda) || '';
+
+    return res.json({
+      ok: true,
+      nama_pc: namaPc,
+      daerah: daerahPc,
+      pc: {
+        ketua: pcKetua,
+        sekretaris: pcSekretaris
+      },
+      pacs
+    });
+  } catch (err) {
+    console.error('Error GET /anggota/pc-pac/detail:', err);
+    return res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
+router.post('/anggota/pc-pac/simpan', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] });
+    if (!isLdiiLembaga(lembagaData)) {
+      req.session.error_msg = 'Fitur kesatuan PC & PAC hanya berlaku untuk lembaga LDII.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const namaPc = normalisasiNamaWilayahLdii(req.body.nama_pc, /^PC\s+/i);
+    if (!namaPc) {
+      req.session.error_msg = 'Nama PC (Kecamatan) wajib diisi!';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const daerahVal = String(req.body.daerah || '').trim().toUpperCase() || null;
+    const targetBidangId = access.lockedBidangId !== null ? access.lockedBidangId : null;
+
+    async function upsertPengurusWilayah({ existingId, unsur, jabatan, nama, noHp, nik, tingkat, namaPac, urutanPac }) {
+      const cleanNama = String(nama || '').trim();
+      const cleanHp = String(noHp || '').trim() || null;
+      const cleanNik = String(nik || '').replace(/\s+/g, '').trim() || null;
+      const parsedExistingId = parsePositiveInt(existingId);
+
+      if (!cleanNama) {
+        if (parsedExistingId) {
+          await Anggota.destroy({ where: { id: parsedExistingId, lembagaId } });
+        }
+        return 0;
+      }
+
+      const payload = {
+        lembagaId,
+        bidangId: targetBidangId,
+        unsur,
+        tingkat_struktur: tingkat,
+        nama_pc: namaPc,
+        nama_pac: namaPac || null,
+        urutan_pac: urutanPac || 0,
+        nama_lengkap: cleanNama,
+        korda: daerahVal,
+        nik: cleanNik,
+        jabatan,
+        no_hp: cleanHp
+      };
+
+      if (parsedExistingId) {
+        const found = await Anggota.findOne({ where: { id: parsedExistingId, lembagaId } });
+        if (found) {
+          await found.update(payload);
+          return 1;
+        }
+      }
+
+      const existingSameRole = await Anggota.findOne({
+        where: {
+          lembagaId,
+          tingkat_struktur: tingkat,
+          nama_pc: namaPc,
+          nama_pac: namaPac || null,
+          unsur
+        }
+      });
+      if (existingSameRole) {
+        await existingSameRole.update(payload);
+        return 1;
+      }
+
+      await Anggota.create(payload);
+      return 1;
+    }
+
+    let totalSaved = 0;
+
+    // 1. Simpan Pengurus PC (1. Ketua & 2. Sekretaris)
+    totalSaved += await upsertPengurusWilayah({
+      existingId: req.body.pc_ketua_id,
+      unsur: 'Ketua',
+      jabatan: `Ketua PC ${namaPc}`,
+      nama: req.body.pc_ketua_nama,
+      noHp: req.body.pc_ketua_hp,
+      nik: req.body.pc_ketua_nik,
+      tingkat: 'PC',
+      namaPac: null,
+      urutanPac: 0
+    });
+
+    totalSaved += await upsertPengurusWilayah({
+      existingId: req.body.pc_sekretaris_id,
+      unsur: 'Sekretaris',
+      jabatan: `Sekretaris PC ${namaPc}`,
+      nama: req.body.pc_sekretaris_nama,
+      noHp: req.body.pc_sekretaris_hp,
+      nik: req.body.pc_sekretaris_nik,
+      tingkat: 'PC',
+      namaPac: null,
+      urutanPac: 0
+    });
+
+    // 2. Simpan Berurutan Seluruh PAC di Bawah PC Tersebut (1. Ketua & 2. Sekretaris per PAC)
+    const pacNamaList = Array.isArray(req.body.pac_nama) ? req.body.pac_nama : (req.body.pac_nama ? [req.body.pac_nama] : []);
+    const pacKetuaIdList = Array.isArray(req.body.pac_ketua_id) ? req.body.pac_ketua_id : [req.body.pac_ketua_id];
+    const pacKetuaNamaList = Array.isArray(req.body.pac_ketua_nama) ? req.body.pac_ketua_nama : [req.body.pac_ketua_nama];
+    const pacKetuaHpList = Array.isArray(req.body.pac_ketua_hp) ? req.body.pac_ketua_hp : [req.body.pac_ketua_hp];
+    const pacSekIdList = Array.isArray(req.body.pac_sekretaris_id) ? req.body.pac_sekretaris_id : [req.body.pac_sekretaris_id];
+    const pacSekNamaList = Array.isArray(req.body.pac_sekretaris_nama) ? req.body.pac_sekretaris_nama : [req.body.pac_sekretaris_nama];
+    const pacSekHpList = Array.isArray(req.body.pac_sekretaris_hp) ? req.body.pac_sekretaris_hp : [req.body.pac_sekretaris_hp];
+
+    let urutanCounter = 0;
+    for (let i = 0; i < pacNamaList.length; i++) {
+      const pacNama = normalisasiNamaWilayahLdii(pacNamaList[i], /^PAC\s+/i);
+      if (!pacNama) continue;
+      urutanCounter += 1;
+
+      totalSaved += await upsertPengurusWilayah({
+        existingId: pacKetuaIdList[i],
+        unsur: 'Ketua',
+        jabatan: `Ketua PAC ${pacNama}`,
+        nama: pacKetuaNamaList[i],
+        noHp: pacKetuaHpList[i],
+        nik: null,
+        tingkat: 'PAC',
+        namaPac: pacNama,
+        urutanPac: urutanCounter
+      });
+
+      totalSaved += await upsertPengurusWilayah({
+        existingId: pacSekIdList[i],
+        unsur: 'Sekretaris',
+        jabatan: `Sekretaris PAC ${pacNama}`,
+        nama: pacSekNamaList[i],
+        noHp: pacSekHpList[i],
+        nik: null,
+        tingkat: 'PAC',
+        namaPac: pacNama,
+        urutanPac: urutanCounter
+      });
+    }
+
+    req.session.success_msg = `Kesatuan PC ${namaPc} beserta ${urutanCounter} PAC di bawahnya (${totalSaved} pengurus) berhasil disimpan secara berurutan.`;
+    return res.redirect(`/lembaga-admin/anggota?pc=${encodeURIComponent(namaPc)}`);
+  } catch (err) {
+    console.error('Error POST /anggota/pc-pac/simpan:', err);
+    req.session.error_msg = 'Gagal menyimpan kesatuan PC & PAC: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota');
+  }
+});
+
+// --- ENDPOINT DAFTAR / UPDATE ID NFC (TERMASUK SAAT CETAK ULANG KARTU) ---
+router.post('/anggota/:id/update-nfc', isLoggedIn, async (req, res) => {
+  try {
+    await ensureAnggotaTable();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const anggotaId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !anggotaId || access.isReadOnly || access.lockedBidangId === -1) {
+      return res.status(403).json({ ok: false, message: 'Akses ditolak.' });
+    }
+
+    const whereFind = { id: anggotaId, lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereFind.bidangId = access.lockedBidangId;
+    }
+
+    const item = await Anggota.findOne({ where: whereFind });
+    if (!item) {
+      return res.status(404).json({ ok: false, message: 'Data anggota tidak ditemukan.' });
+    }
+
+    const aksi = String(req.body.aksi || 'simpan').trim();
+    if (aksi === 'hapus') {
+      await item.update({ nfc_id: null, nfc_updated_at: new Date() });
+      return res.json({
+        ok: true,
+        message: `ID NFC untuk ${item.nama_lengkap} berhasil dilepas.`,
+        nfc_id: '',
+        jumlah_cetak_kartu: Number(item.jumlah_cetak_kartu || 0)
+      });
+    }
+
+    const nfcIdClean = normalizeNfcUid(req.body.nfc_id);
+    if (!nfcIdClean || nfcIdClean.length < 4) {
+      return res.status(400).json({ ok: false, message: 'ID NFC tidak valid. Tempelkan kartu NFC ke reader atau masukkan minimal 4 karakter UID.' });
+    }
+
+    const dupNfc = await Anggota.findOne({
+      where: { lembagaId, nfc_id: nfcIdClean, id: { [Op.ne]: item.id } }
+    });
+    if (dupNfc) {
+      return res.status(409).json({
+        ok: false,
+        message: `Kartu NFC (${nfcIdClean}) sudah terdaftar atas nama "${dupNfc.nama_lengkap}".`
+      });
+    }
+
+    const isReprint = req.body.is_reprint === true || req.body.is_reprint === 'true' || req.body.is_reprint === '1';
+    const nextCetakCount = Number(item.jumlah_cetak_kartu || 0) + (isReprint ? 1 : (item.jumlah_cetak_kartu ? 0 : 1));
+    const nfcLama = item.nfc_id || null;
+
+    await item.update({
+      nfc_id: nfcIdClean,
+      nfc_updated_at: new Date(),
+      jumlah_cetak_kartu: nextCetakCount
+    });
+
+    const ketAksi = nfcLama && nfcLama !== nfcIdClean
+      ? `ID NFC diperbarui dari ${nfcLama} menjadi ${nfcIdClean}`
+      : `ID NFC ${nfcIdClean} berhasil didaftarkan`;
+
+    return res.json({
+      ok: true,
+      message: `${ketAksi} untuk ${item.nama_lengkap}.`,
+      nfc_id: nfcIdClean,
+      jumlah_cetak_kartu: nextCetakCount
+    });
+  } catch (err) {
+    console.error('Error POST /anggota/:id/update-nfc:', err);
+    return res.status(500).json({ ok: false, message: 'Gagal menyimpan ID NFC: ' + err.message });
+  }
+});
+
+// --- A. SUB-MENU: KARTU ANGGOTA / SMARTCARD ---
+router.get('/anggota/smartcard', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return res.redirect('/lembaga-admin');
+
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
+    const isSenkom = isSenkomLembaga(lembagaData);
+    const access = resolveAnggotaAccess(user);
+
+    const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
+    const baseWhere = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      baseWhere.bidangId = access.lockedBidangId;
+    }
+
+    const qFilter = String(req.query.q || '').trim();
+    const daerahFilter = String(req.query.daerah || 'all').trim();
+    const unsurFilter = String(req.query.unsur || 'all').trim();
+    const bidangFilter = String(req.query.bidangId || 'all').trim();
+    const idsRaw = String(req.query.ids || '').trim();
+
+    const filteredWhere = { ...baseWhere };
+    if (idsRaw) {
+      const parsedIds = idsRaw.split(',').map(v => parsePositiveInt(v)).filter(Boolean);
+      if (parsedIds.length > 0) filteredWhere.id = parsedIds;
+    } else {
+      if (daerahFilter && daerahFilter !== 'all') filteredWhere.korda = daerahFilter;
+      if (unsurFilter && unsurFilter !== 'all') filteredWhere.unsur = unsurFilter;
+      if (access.lockedBidangId === null && bidangFilter && bidangFilter !== 'all') {
+        if (bidangFilter === 'none') filteredWhere.bidangId = null;
+        else {
+          const bId = parsePositiveInt(bidangFilter);
+          if (bId) filteredWhere.bidangId = bId;
+        }
+      }
+      if (qFilter) {
+        const searchClauses = [
+          { nama_lengkap: { [Op.iLike]: `%${qFilter}%` } },
+          { nfc_id: { [Op.iLike]: `%${qFilter}%` } },
+          { nik: { [Op.iLike]: `%${qFilter}%` } },
+          { no_anggota: { [Op.iLike]: `%${qFilter}%` } },
+          { jabatan: { [Op.iLike]: `%${qFilter}%` } }
+        ];
+        if (isSenkom) {
+          searchClauses.push(
+            { no_kta: { [Op.iLike]: `%${qFilter}%` } },
+            { callsign: { [Op.iLike]: `%${qFilter}%` } },
+            { callsign_nas: { [Op.iLike]: `%${qFilter}%` } }
+          );
+        }
+        filteredWhere[Op.or] = searchClauses;
+      }
+    }
+
+    const [scopeRows, anggotaRows] = await Promise.all([
+      Anggota.findAll({ where: baseWhere, attributes: ['korda'], raw: true }),
+      Anggota.findAll({
+        where: filteredWhere,
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'], required: false }],
+        order: [['id', 'ASC']]
+      })
+    ]);
+
+    const daftarAnggota = anggotaRows.map((row, idx) => {
+      const plain = row.get ? row.get({ plain: true }) : row;
+      plain.nomorUrutTampil = plain.no_anggota || String(idx + 1).padStart(3, '0');
+      plain.kodeQr = buatKodeQrAnggota(lembagaId, plain.id);
+      plain.tanggalLahirTampil = formatTanggalLahirTampil(plain.tanggal_lahir);
+      plain.ktaInfo = isSenkom
+        ? evaluasiStatusKta(plain.no_kta, plain.kta_tanggal_mulai, plain.kta_tanggal_berakhir)
+        : null;
+      return plain;
+    });
+
+    const daerahSet = new Set(DAERAH_STANDAR_OPTIONS);
+    scopeRows.forEach(r => {
+      const d = String(r.korda || '').trim().toUpperCase();
+      if (d) daerahSet.add(d);
+    });
+
+    const success_msg = req.session.success_msg || null;
+    const error_msg = req.session.error_msg || null;
+    delete req.session.success_msg;
+    delete req.session.error_msg;
+
+    return res.render('anggota_smartcard', {
+      pengaturan,
+      userSession: user,
+      lembagaData,
+      isSenkom,
+      access,
+      semuaBidang,
+      daftarAnggota,
+      daftarDaerah: Array.from(daerahSet),
+      unsurOptions: UNSUR_ANGGOTA_OPTIONS,
+      qFilter,
+      daerahFilter,
+      unsurFilter,
+      bidangFilter,
+      success_msg,
+      error_msg
+    });
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/smartcard:', err);
+    return res.status(500).send('Terjadi kesalahan saat memuat Smartcard Anggota: ' + err.message);
+  }
+});
+
+// Simpan Desain Template Smartcard per Lembaga (Depan & Belakang, Portrait / Landscape, QR / Barcode)
+router.post('/anggota/smartcard/desain', isLoggedIn, (req, res) => {
+  uploadSmartcardDesain(req, res, async (uploadErr) => {
+    try {
+      if (uploadErr) {
+        req.session.error_msg = uploadErr.message;
+        return res.redirect('/lembaga-admin/anggota/smartcard');
+      }
+      await ensurePresensiTables();
+      const user = req.session.user;
+      const lembagaId = getActiveLembagaId(user);
+      const access = resolveAnggotaAccess(user);
+
+      if (!lembagaId || !access.isCentral) {
+        req.session.error_msg = 'Akses ditolak. Pengaturan desain Smartcard lembaga hanya dapat diubah oleh Admin atau Sekretaris.';
+        return res.redirect('/lembaga-admin/anggota/smartcard');
+      }
+
+      const lembaga = await Lembaga.findByPk(lembagaId);
+      if (!lembaga) {
+        req.session.error_msg = 'Data lembaga tidak ditemukan.';
+        return res.redirect('/lembaga-admin/anggota/smartcard');
+      }
+
+      const files = req.files || {};
+      const fileDepan = Array.isArray(files.bg_depan) ? files.bg_depan[0] : null;
+      const fileBelakang = Array.isArray(files.bg_belakang) ? files.bg_belakang[0] : null;
+
+      let bgDepan = lembaga.smartcard_bg_depan || null;
+      let bgBelakang = lembaga.smartcard_bg_belakang || null;
+
+      if (fileDepan) {
+        if (bgDepan) hapusFileTemplateSmartcard(bgDepan);
+        bgDepan = fileDepan.filename;
+      } else if (req.body.hapus_bg_depan === '1') {
+        if (bgDepan) hapusFileTemplateSmartcard(bgDepan);
+        bgDepan = null;
+      }
+
+      if (fileBelakang) {
+        if (bgBelakang) hapusFileTemplateSmartcard(bgBelakang);
+        bgBelakang = fileBelakang.filename;
+      } else if (req.body.hapus_bg_belakang === '1') {
+        if (bgBelakang) hapusFileTemplateSmartcard(bgBelakang);
+        bgBelakang = null;
+      }
+
+      const orientasi = req.body.smartcard_orientasi === 'landscape' ? 'landscape' : 'portrait';
+      const kodeTipe = req.body.smartcard_kode_tipe === 'barcode' ? 'barcode' : 'qr';
+      const warnaUtama = String(req.body.smartcard_warna_utama || '#1e3a8a').trim() || '#1e3a8a';
+      const warnaTeks = String(req.body.smartcard_warna_teks || '#0f172a').trim() || '#0f172a';
+
+      await lembaga.update({
+        smartcard_bg_depan: bgDepan,
+        smartcard_bg_belakang: bgBelakang,
+        smartcard_orientasi: orientasi,
+        smartcard_kode_tipe: kodeTipe,
+        smartcard_warna_utama: warnaUtama,
+        smartcard_warna_teks: warnaTeks
+      });
+
+      req.session.success_msg = `Desain template Smartcard untuk "${lembaga.nama_organisasi}" berhasil disimpan.`;
+      return res.redirect('/lembaga-admin/anggota/smartcard');
+    } catch (err) {
+      console.error('Error POST /anggota/smartcard/desain:', err);
+      req.session.error_msg = 'Gagal menyimpan desain Smartcard: ' + err.message;
+      return res.redirect('/lembaga-admin/anggota/smartcard');
+    }
+  });
+});
+
+// Update Massal Nama & ID NFC langsung dari tabel Smartcard (termasuk cetak ulang)
+router.post('/anggota/smartcard/bulk-update', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota/smartcard');
+    }
+
+    const namaMap = req.body.nama_anggota || {};
+    const nfcMap = req.body.nfc_anggota || {};
+    const incrementCetak = req.body.increment_cetak === '1';
+
+    const rawChecked = Array.isArray(req.body.checked_ids)
+      ? req.body.checked_ids
+      : (req.body.checked_ids ? [req.body.checked_ids] : []);
+    const targetIds = rawChecked.length > 0
+      ? Array.from(new Set(rawChecked.map(v => parsePositiveInt(v)).filter(Boolean)))
+      : Array.from(new Set(Object.keys(nfcMap).map(v => parsePositiveInt(v)).filter(Boolean)));
+
+    if (targetIds.length === 0) {
+      req.session.error_msg = 'Centang minimal satu baris anggota yang ingin diperbarui.';
+      return res.redirect('/lembaga-admin/anggota/smartcard');
+    }
+
+    const whereScope = { lembagaId, id: { [Op.in]: targetIds } };
+    if (access.lockedBidangId !== null) {
+      whereScope.bidangId = access.lockedBidangId;
+    }
+
+    const anggotaRows = await Anggota.findAll({ where: whereScope });
+    const seenUidsInBatch = new Map();
+
+    for (const row of anggotaRows) {
+      const idStr = String(row.id);
+      if (Object.prototype.hasOwnProperty.call(nfcMap, idStr)) {
+        const uidClean = normalizeNfcUid(nfcMap[idStr]);
+        if (uidClean) {
+          if (seenUidsInBatch.has(uidClean)) {
+            req.session.error_msg = `Duplikat ID NFC "${uidClean}" terdeteksi pada "${seenUidsInBatch.get(uidClean)}" dan "${row.nama_lengkap}".`;
+            return res.redirect('/lembaga-admin/anggota/smartcard');
+          }
+          seenUidsInBatch.set(uidClean, row.nama_lengkap);
+
+          const dupDb = await Anggota.findOne({
+            where: { lembagaId, nfc_id: uidClean, id: { [Op.ne]: row.id } }
+          });
+          if (dupDb) {
+            req.session.error_msg = `ID NFC "${uidClean}" sudah terdaftar pada anggota "${dupDb.nama_lengkap}".`;
+            return res.redirect('/lembaga-admin/anggota/smartcard');
+          }
+        }
+      }
+    }
+
+    let updatedCount = 0;
+    const now = new Date();
+    for (const row of anggotaRows) {
+      const idStr = String(row.id);
+      const nextNama = Object.prototype.hasOwnProperty.call(namaMap, idStr)
+        ? (String(namaMap[idStr] || '').trim() || row.nama_lengkap)
+        : row.nama_lengkap;
+      const nextNfc = Object.prototype.hasOwnProperty.call(nfcMap, idStr)
+        ? (normalizeNfcUid(nfcMap[idStr]) || null)
+        : row.nfc_id;
+
+      const nfcChanged = nextNfc !== (row.nfc_id || null);
+      const nextCetak = Number(row.jumlah_cetak_kartu || 0) + ((incrementCetak || (nfcChanged && nextNfc)) ? 1 : 0);
+
+      await row.update({
+        nama_lengkap: nextNama,
+        nfc_id: nextNfc,
+        nfc_updated_at: nfcChanged ? (nextNfc ? now : null) : row.nfc_updated_at,
+        jumlah_cetak_kartu: nextCetak
+      });
+      updatedCount++;
+    }
+
+    req.session.success_msg = `Berhasil memperbarui Nama & ID NFC untuk ${updatedCount} anggota.`;
+    return res.redirect('/lembaga-admin/anggota/smartcard');
+  } catch (err) {
+    console.error('Error POST /anggota/smartcard/bulk-update:', err);
+    req.session.error_msg = 'Gagal menyimpan perubahan massal: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota/smartcard');
+  }
+});
+
+// --- B. SUB-MENU: PRESENSI KEGIATAN ---
+router.get('/anggota/presensi', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return res.redirect('/lembaga-admin');
+
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
+    const isSenkom = isSenkomLembaga(lembagaData);
+    const access = resolveAnggotaAccess(user);
+
+    const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
+    const whereKegiatan = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereKegiatan.bidangId = access.lockedBidangId;
+    }
+
+    const whereMesin = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereMesin[Op.or] = [{ bidangId: access.lockedBidangId }, { bidangId: null }];
+    }
+
+    const [daftarKegiatan, daftarMesin] = await Promise.all([
+      KegiatanPresensi.findAll({
+        where: whereKegiatan,
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'], required: false }],
+        order: [['tanggal', 'DESC'], ['id', 'DESC']]
+      }),
+      MesinPresensi.findAll({
+        where: whereMesin,
+        include: [
+          { model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'], required: false },
+          { model: KegiatanPresensi, as: 'KegiatanAktif', attributes: ['id', 'nama_kegiatan'], required: false }
+        ],
+        order: [['id', 'ASC']]
+      })
+    ]);
+
+    const selectedKegiatanId = parsePositiveInt(req.query.kegiatanId) || (daftarKegiatan[0] ? daftarKegiatan[0].id : null);
+    const kegiatanAktif = selectedKegiatanId
+      ? daftarKegiatan.find(k => Number(k.id) === Number(selectedKegiatanId)) || null
+      : null;
+
+    let daftarPeserta = [];
+    let statistikSesi = { total: 0, hadir: 0, izin: 0, sakit: 0, alpa: 0 };
+
+    if (kegiatanAktif) {
+      const wherePeserta = bangunFilterPesertaKegiatan(lembagaId, access, kegiatanAktif);
+      const [pesertaRows, detailRows] = await Promise.all([
+        Anggota.findAll({
+          where: wherePeserta,
+          include: [{ model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'], required: false }],
+          order: [['nama_lengkap', 'ASC']]
+        }),
+        PresensiDetail.findAll({
+          where: { kegiatanId: kegiatanAktif.id, lembagaId },
+          raw: true
+        })
+      ]);
+
+      const detailMap = new Map();
+      detailRows.forEach(d => detailMap.set(Number(d.anggotaId), d));
+
+      daftarPeserta = pesertaRows.map((row, idx) => {
+        const plain = row.get ? row.get({ plain: true }) : row;
+        const det = detailMap.get(Number(plain.id)) || null;
+        plain.nomorUrutTampil = plain.no_anggota || String(idx + 1);
+        plain.kodeQr = buatKodeQrAnggota(lembagaId, plain.id);
+        plain.statusKehadiran = det ? det.status_kehadiran : 'Belum Absen';
+        plain.metodeAbsen = det ? (det.metode_absen || '-') : '-';
+        plain.mesinKode = det ? (det.mesin_kode || '') : '';
+        plain.waktuHadirTampil = det && det.waktu_hadir ? formatJamWib(det.waktu_hadir) : '-';
+        plain.catatanAbsen = det ? (det.catatan || '') : '';
+        return plain;
+      });
+
+      statistikSesi.total = daftarPeserta.length;
+      statistikSesi.hadir = daftarPeserta.filter(p => p.statusKehadiran === 'Hadir').length;
+      statistikSesi.izin = daftarPeserta.filter(p => p.statusKehadiran === 'Izin').length;
+      statistikSesi.sakit = daftarPeserta.filter(p => p.statusKehadiran === 'Sakit').length;
+      statistikSesi.alpa = daftarPeserta.filter(p => p.statusKehadiran === 'Alpa').length;
+    }
+
+    const daerahRows = await Anggota.findAll({
+      where: { lembagaId },
+      attributes: ['korda'],
+      raw: true
+    });
+    const daerahSet = new Set(DAERAH_STANDAR_OPTIONS);
+    daerahRows.forEach(r => {
+      const d = String(r.korda || '').trim().toUpperCase();
+      if (d) daerahSet.add(d);
+    });
+
+    const success_msg = req.session.success_msg || null;
+    const error_msg = req.session.error_msg || null;
+    delete req.session.success_msg;
+    delete req.session.error_msg;
+
+    return res.render('anggota_presensi', {
+      pengaturan,
+      userSession: user,
+      lembagaData,
+      isSenkom,
+      access,
+      semuaBidang,
+      daftarKegiatan,
+      daftarMesin,
+      kegiatanAktif,
+      daftarPeserta,
+      statistikSesi,
+      jenisKegiatanOptions: JENIS_KEGIATAN_OPTIONS,
+      daftarDaerah: Array.from(daerahSet),
+      unsurOptions: UNSUR_ANGGOTA_OPTIONS,
+      hariIniIso: new Date().toISOString().slice(0, 10),
+      success_msg,
+      error_msg
+    });
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/presensi:', err);
+    return res.status(500).send('Terjadi kesalahan saat memuat Presensi Kegiatan: ' + err.message);
+  }
+});
+
+router.post('/anggota/presensi/kegiatan/tambah', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak. Anda tidak memiliki wewenang membuat kegiatan presensi.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const nama_kegiatan = String(req.body.nama_kegiatan || '').trim();
+    const tanggal = String(req.body.tanggal || '').trim() || new Date().toISOString().slice(0, 10);
+    if (!nama_kegiatan) {
+      req.session.error_msg = 'Nama kegiatan wajib diisi!';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    let targetBidangId = null;
+    if (access.lockedBidangId !== null) {
+      targetBidangId = access.lockedBidangId;
+    } else if (req.body.bidangId && req.body.bidangId !== 'all') {
+      const parsedB = parsePositiveInt(req.body.bidangId);
+      if (parsedB) targetBidangId = parsedB;
+    }
+
+    const created = await KegiatanPresensi.create({
+      lembagaId,
+      bidangId: targetBidangId,
+      nama_kegiatan,
+      jenis_kegiatan: String(req.body.jenis_kegiatan || 'Musyawarah').trim(),
+      tanggal,
+      waktu_mulai: String(req.body.waktu_mulai || '').trim() || null,
+      waktu_selesai: String(req.body.waktu_selesai || '').trim() || null,
+      lokasi: String(req.body.lokasi || '').trim() || null,
+      target_unsur: access.lockedBidangId !== null ? 'Bidang' : (String(req.body.target_unsur || 'Semua').trim() || 'Semua'),
+      target_daerah: String(req.body.target_daerah || 'Semua').trim() || 'Semua',
+      keterangan: String(req.body.keterangan || '').trim() || null,
+      status: 'Dibuka',
+      dibuat_oleh: user.nama_lengkap || user.username || 'Pengurus'
+    });
+
+    req.session.success_msg = `Kegiatan "${nama_kegiatan}" berhasil dibuat dan sesi presensi dibuka.`;
+    return res.redirect(`/lembaga-admin/anggota/presensi?kegiatanId=${created.id}`);
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/kegiatan/tambah:', err);
+    req.session.error_msg = 'Gagal membuat kegiatan presensi: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  }
+});
+
+router.post('/anggota/presensi/kegiatan/:id/status', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const kegiatanId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !kegiatanId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const keg = await KegiatanPresensi.findOne({ where: { id: kegiatanId, lembagaId } });
+    if (!keg) {
+      req.session.error_msg = 'Kegiatan tidak ditemukan.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    if (access.lockedBidangId !== null && Number(keg.bidangId) !== Number(access.lockedBidangId)) {
+      req.session.error_msg = 'Anda hanya dapat mengubah status kegiatan milik bidang Anda.';
+      return res.redirect(`/lembaga-admin/anggota/presensi?kegiatanId=${kegiatanId}`);
+    }
+
+    const nextStatus = keg.status === 'Dibuka' ? 'Ditutup' : 'Dibuka';
+    await keg.update({ status: nextStatus });
+
+    req.session.success_msg = `Status presensi "${keg.nama_kegiatan}" diubah menjadi ${nextStatus}.`;
+    return res.redirect(`/lembaga-admin/anggota/presensi?kegiatanId=${kegiatanId}`);
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/kegiatan/:id/status:', err);
+    req.session.error_msg = 'Gagal mengubah status kegiatan.';
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  }
+});
+
+router.post('/anggota/presensi/kegiatan/:id/hapus', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const kegiatanId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !kegiatanId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const keg = await KegiatanPresensi.findOne({ where: { id: kegiatanId, lembagaId } });
+    if (!keg) {
+      req.session.error_msg = 'Kegiatan tidak ditemukan.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    if (access.lockedBidangId !== null && Number(keg.bidangId) !== Number(access.lockedBidangId)) {
+      req.session.error_msg = 'Akses ditolak untuk menghapus kegiatan di luar bidang Anda.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const nama = keg.nama_kegiatan;
+    await PresensiDetail.destroy({ where: { kegiatanId: keg.id, lembagaId } });
+    await keg.destroy();
+
+    req.session.success_msg = `Kegiatan "${nama}" beserta data kehadirannya berhasil dihapus.`;
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/kegiatan/:id/hapus:', err);
+    req.session.error_msg = 'Gagal menghapus kegiatan: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  }
+});
+
+router.post('/anggota/presensi/:id/scan', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const kegiatanId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !kegiatanId || access.isReadOnly || access.lockedBidangId === -1) {
+      return res.status(403).json({ ok: false, message: 'Akses ditolak.' });
+    }
+
+    const keg = await KegiatanPresensi.findOne({ where: { id: kegiatanId, lembagaId } });
+    if (!keg) {
+      return res.status(404).json({ ok: false, message: 'Kegiatan presensi tidak ditemukan.' });
+    }
+    if (keg.status !== 'Dibuka') {
+      return res.status(400).json({ ok: false, message: 'Sesi presensi kegiatan ini sudah ditutup.' });
+    }
+
+    const rawCode = String(req.body.kode || '').trim();
+    const metode = String(req.body.metode || 'QR Smartcard').trim();
+    const kodeMesinInput = String(req.body.kode_mesin || '').trim().toUpperCase() || null;
+    if (!rawCode) {
+      return res.status(400).json({ ok: false, message: 'Kode QR / Nomor Anggota kosong.' });
+    }
+
+    const whereMember = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereMember.bidangId = access.lockedBidangId;
+    }
+
+    let anggota = null;
+    let terdeteksiViaNfc = false;
+    const upperCode = rawCode.toUpperCase();
+    const nfcCandidate = normalizeNfcUid(rawCode);
+
+    if (!upperCode.startsWith('ANG-') && nfcCandidate.length >= 4) {
+      anggota = await Anggota.findOne({
+        where: { ...whereMember, nfc_id: nfcCandidate }
+      });
+      if (anggota) {
+        terdeteksiViaNfc = true;
+      }
+    }
+
+    if (!anggota && upperCode.startsWith('ANG-')) {
+      const parts = upperCode.split('-');
+      const qrLembagaId = parsePositiveInt(parts[1]);
+      const qrAnggotaId = parsePositiveInt(parts[2]);
+      if (qrLembagaId && qrLembagaId !== Number(lembagaId)) {
+        return res.status(400).json({ ok: false, message: 'Smartcard berasal dari lembaga lain!' });
+      }
+      if (qrAnggotaId) {
+        anggota = await Anggota.findOne({ where: { ...whereMember, id: qrAnggotaId } });
+      }
+    }
+
+    if (!anggota) {
+      anggota = await Anggota.findOne({
+        where: {
+          ...whereMember,
+          [Op.or]: [
+            { no_anggota: rawCode },
+            { no_kta: upperCode },
+            { nik: rawCode },
+            { callsign_nas: upperCode },
+            { nama_lengkap: { [Op.iLike]: rawCode } }
+          ]
+        }
+      });
+    }
+
+    if (!anggota) {
+      return res.status(404).json({ ok: false, message: `Kartu NFC / Kode "${rawCode}" belum terdaftar pada anggota di lingkup akses Anda.` });
+    }
+
+    const metodeFinal = terdeteksiViaNfc ? 'Tap NFC Smartcard' : metode;
+    const now = new Date();
+    const existing = await PresensiDetail.findOne({
+      where: { kegiatanId: keg.id, anggotaId: anggota.id, lembagaId }
+    });
+
+    if (existing) {
+      await existing.update({
+        status_kehadiran: 'Hadir',
+        metode_absen: metodeFinal,
+        mesin_kode: kodeMesinInput || existing.mesin_kode || null,
+        waktu_hadir: existing.waktu_hadir || now
+      });
+    } else {
+      await PresensiDetail.create({
+        kegiatanId: keg.id,
+        anggotaId: anggota.id,
+        lembagaId,
+        status_kehadiran: 'Hadir',
+        metode_absen: metodeFinal,
+        mesin_kode: kodeMesinInput,
+        waktu_hadir: now
+      });
+    }
+
+    if (kodeMesinInput && MesinPresensi) {
+      await MesinPresensi.update(
+        { last_ping_at: now },
+        { where: { lembagaId, kode_mesin: kodeMesinInput } }
+      );
+    }
+
+    return res.json({
+      ok: true,
+      message: `Hadir tercatat (${terdeteksiViaNfc ? 'NFC' : 'QR/ID'}): ${anggota.nama_lengkap}`,
+      anggota: {
+        id: anggota.id,
+        nama_lengkap: anggota.nama_lengkap,
+        daerah: anggota.korda || '-',
+        jabatan: anggota.jabatan || anggota.unsur || '-',
+        waktu: formatJamWib(now),
+        metode: metodeFinal,
+        mesin_kode: kodeMesinInput || ''
+      }
+    });
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/:id/scan:', err);
+    return res.status(500).json({ ok: false, message: 'Terjadi kesalahan server: ' + err.message });
+  }
+});
+
+router.post('/anggota/presensi/:id/simpan-checklist', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const kegiatanId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !kegiatanId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const keg = await KegiatanPresensi.findOne({ where: { id: kegiatanId, lembagaId } });
+    if (!keg) {
+      req.session.error_msg = 'Kegiatan tidak ditemukan.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const statusObj = req.body.status_anggota || {};
+    const catatanObj = req.body.catatan_anggota || {};
+    const rawChecked = Array.isArray(req.body.checked_ids)
+      ? req.body.checked_ids
+      : (req.body.checked_ids ? [req.body.checked_ids] : []);
+    const checkedSet = new Set(rawChecked.map(v => String(v)));
+    const bulkStatus = String(req.body.bulk_status || '').trim();
+
+    const allowedIdsRows = await Anggota.findAll({
+      where: access.lockedBidangId !== null ? { lembagaId, bidangId: access.lockedBidangId } : { lembagaId },
+      attributes: ['id'],
+      raw: true
+    });
+    const allowedIdSet = new Set(allowedIdsRows.map(r => String(r.id)));
+
+    const targetIds = bulkStatus && checkedSet.size > 0
+      ? Array.from(checkedSet).filter(idStr => allowedIdSet.has(idStr))
+      : Object.keys(statusObj).filter(idStr => allowedIdSet.has(idStr));
+
+    let jumlahDiproses = 0;
+    const now = new Date();
+
+    for (const idStr of targetIds) {
+      const anggotaId = parsePositiveInt(idStr);
+      if (!anggotaId) continue;
+
+      const statusDipilih = bulkStatus && checkedSet.has(idStr)
+        ? bulkStatus
+        : String(statusObj[idStr] || '').trim();
+
+      if (!['Hadir', 'Izin', 'Sakit', 'Alpa', 'Belum Absen'].includes(statusDipilih)) continue;
+
+      const catatanVal = String(catatanObj[idStr] || '').trim() || null;
+      const existing = await PresensiDetail.findOne({
+        where: { kegiatanId: keg.id, anggotaId, lembagaId }
+      });
+
+      if (statusDipilih === 'Belum Absen') {
+        if (existing) {
+          await existing.destroy();
+          jumlahDiproses++;
+        }
+        continue;
+      }
+
+      if (existing) {
+        await existing.update({
+          status_kehadiran: statusDipilih,
+          waktu_hadir: statusDipilih === 'Hadir' ? (existing.waktu_hadir || now) : existing.waktu_hadir,
+          catatan: catatanVal
+        });
+      } else {
+        await PresensiDetail.create({
+          kegiatanId: keg.id,
+          anggotaId,
+          lembagaId,
+          status_kehadiran: statusDipilih,
+          metode_absen: 'Manual',
+          waktu_hadir: statusDipilih === 'Hadir' ? now : null,
+          catatan: catatanVal
+        });
+      }
+      jumlahDiproses++;
+    }
+
+    req.session.success_msg = `Presensi untuk ${jumlahDiproses} peserta pada kegiatan "${keg.nama_kegiatan}" berhasil disimpan.`;
+    return res.redirect(`/lembaga-admin/anggota/presensi?kegiatanId=${keg.id}`);
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/:id/simpan-checklist:', err);
+    req.session.error_msg = 'Gagal menyimpan presensi: ' + err.message;
+    return res.redirect(`/lembaga-admin/anggota/presensi?kegiatanId=${req.params.id}`);
+  }
+});
+
+// --- MANAJEMEN ID MESIN PRESENSI (USB READER, HP ANDROID, MESIN MANDIRI / ESP32) ---
+router.post('/anggota/presensi/mesin/tambah', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || !access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Pendaftaran ID Mesin Presensi hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const kode_mesin = String(req.body.kode_mesin || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const nama_mesin = String(req.body.nama_mesin || '').trim();
+    if (!kode_mesin || !nama_mesin) {
+      req.session.error_msg = 'ID / Kode Mesin dan Nama Mesin wajib diisi!';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const exists = await MesinPresensi.findOne({ where: { lembagaId, kode_mesin } });
+    if (exists) {
+      req.session.error_msg = `Kode Mesin "${kode_mesin}" sudah terdaftar pada lembaga ini.`;
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    let targetBidangId = null;
+    if (access.lockedBidangId !== null) {
+      targetBidangId = access.lockedBidangId;
+    } else if (req.body.bidangId && req.body.bidangId !== 'all') {
+      targetBidangId = parsePositiveInt(req.body.bidangId);
+    }
+
+    const kegiatanAktifId = req.body.kegiatanId_aktif && req.body.kegiatanId_aktif !== 'auto'
+      ? parsePositiveInt(req.body.kegiatanId_aktif)
+      : null;
+
+    const token_api = 'MSN-' + crypto.randomBytes(12).toString('hex').toUpperCase();
+
+    await MesinPresensi.create({
+      lembagaId,
+      bidangId: targetBidangId,
+      kode_mesin,
+      nama_mesin,
+      lokasi: String(req.body.lokasi || '').trim() || null,
+      tipe_perangkat: String(req.body.tipe_perangkat || 'Multi-Perangkat').trim(),
+      token_api,
+      kegiatanId_aktif: kegiatanAktifId,
+      aktif: true
+    });
+
+    req.session.success_msg = `Mesin presensi "${nama_mesin}" (${kode_mesin}) berhasil didaftarkan.`;
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/mesin/tambah:', err);
+    req.session.error_msg = 'Gagal mendaftarkan mesin presensi: ' + err.message;
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  }
+});
+
+router.post('/anggota/presensi/mesin/:id/toggle', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const mesinId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !mesinId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const mesin = await MesinPresensi.findOne({ where: { id: mesinId, lembagaId } });
+    if (!mesin) {
+      req.session.error_msg = 'Mesin presensi tidak ditemukan.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    if (req.body.mode === 'kegiatan') {
+      const kegId = req.body.kegiatanId_aktif && req.body.kegiatanId_aktif !== 'auto'
+        ? parsePositiveInt(req.body.kegiatanId_aktif)
+        : null;
+      await mesin.update({ kegiatanId_aktif: kegId });
+      req.session.success_msg = `Target sesi kegiatan untuk mesin ${mesin.kode_mesin} diperbarui.`;
+    } else {
+      await mesin.update({ aktif: !mesin.aktif });
+      req.session.success_msg = `Status mesin ${mesin.kode_mesin} diubah menjadi ${!mesin.aktif ? 'Nonaktif' : 'Aktif'}.`;
+    }
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/mesin/:id/toggle:', err);
+    req.session.error_msg = 'Gagal memperbarui mesin presensi.';
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  }
+});
+
+router.post('/anggota/presensi/mesin/:id/hapus', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+    const mesinId = parsePositiveInt(req.params.id);
+
+    if (!lembagaId || !mesinId || access.isReadOnly || access.lockedBidangId === -1) {
+      req.session.error_msg = 'Akses ditolak.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const mesin = await MesinPresensi.findOne({ where: { id: mesinId, lembagaId } });
+    if (!mesin) {
+      req.session.error_msg = 'Mesin tidak ditemukan.';
+      return res.redirect('/lembaga-admin/anggota/presensi');
+    }
+
+    const kode = mesin.kode_mesin;
+    await mesin.destroy();
+    req.session.success_msg = `Mesin presensi "${kode}" berhasil dihapus.`;
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  } catch (err) {
+    console.error('Error POST /anggota/presensi/mesin/:id/hapus:', err);
+    req.session.error_msg = 'Gagal menghapus mesin presensi.';
+    return res.redirect('/lembaga-admin/anggota/presensi');
+  }
+});
+
+// --- C. SUB-MENU: LAPORAN & REKAP KEHADIRAN ---
+router.get('/anggota/rekap', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return res.redirect('/lembaga-admin');
+
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
+    const access = resolveAnggotaAccess(user);
+
+    const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
+    const tahunFilter = String(req.query.tahun || tahunAktifInt).trim();
+    const jenisFilter = String(req.query.jenis || 'all').trim();
+    const daerahFilter = String(req.query.daerah || 'all').trim();
+    const unsurFilter = String(req.query.unsur || 'all').trim();
+    const bidangFilter = String(req.query.bidangId || 'all').trim();
+
+    const whereKeg = { lembagaId };
+    if (tahunFilter && tahunFilter !== 'all') {
+      whereKeg.tanggal = { [Op.like]: `${tahunFilter}-%` };
+    }
+    if (jenisFilter && jenisFilter !== 'all') {
+      whereKeg.jenis_kegiatan = jenisFilter;
+    }
+    if (access.lockedBidangId !== null) {
+      whereKeg.bidangId = access.lockedBidangId;
+    } else if (bidangFilter && bidangFilter !== 'all') {
+      if (bidangFilter === 'none') whereKeg.bidangId = null;
+      else {
+        const bId = parsePositiveInt(bidangFilter);
+        if (bId) whereKeg.bidangId = bId;
+      }
+    }
+
+    const whereAnggota = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereAnggota.bidangId = access.lockedBidangId;
+    } else if (bidangFilter && bidangFilter !== 'all') {
+      if (bidangFilter === 'none') whereAnggota.bidangId = null;
+      else {
+        const bId = parsePositiveInt(bidangFilter);
+        if (bId) whereAnggota.bidangId = bId;
+      }
+    }
+    if (daerahFilter && daerahFilter !== 'all') whereAnggota.korda = daerahFilter;
+    if (unsurFilter && unsurFilter !== 'all') whereAnggota.unsur = unsurFilter;
+
+    const [kegiatanList, anggotaList] = await Promise.all([
+      KegiatanPresensi.findAll({
+        where: whereKeg,
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['nama_bidang'], required: false }],
+        order: [['tanggal', 'ASC'], ['id', 'ASC']]
+      }),
+      Anggota.findAll({
+        where: whereAnggota,
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['nama_bidang'], required: false }],
+        order: [['nama_lengkap', 'ASC']]
+      })
+    ]);
+
+    const kegIds = kegiatanList.map(k => k.id);
+    const anggotaIds = anggotaList.map(a => a.id);
+
+    const detailRows = (kegIds.length > 0 && anggotaIds.length > 0)
+      ? await PresensiDetail.findAll({
+          where: {
+            lembagaId,
+            kegiatanId: { [Op.in]: kegIds },
+            anggotaId: { [Op.in]: anggotaIds }
+          },
+          raw: true
+        })
+      : [];
+
+    const rekapPerKegiatan = kegiatanList.map(k => {
+      const detKeg = detailRows.filter(d => Number(d.kegiatanId) === Number(k.id));
+      const hadir = detKeg.filter(d => d.status_kehadiran === 'Hadir').length;
+      const izin = detKeg.filter(d => d.status_kehadiran === 'Izin').length;
+      const sakit = detKeg.filter(d => d.status_kehadiran === 'Sakit').length;
+      const alpa = detKeg.filter(d => d.status_kehadiran === 'Alpa').length;
+      const totalPeserta = anggotaList.length;
+      const persenHadir = totalPeserta > 0 ? Number(((hadir / totalPeserta) * 100).toFixed(1)) : 0;
+      return {
+        id: k.id,
+        nama_kegiatan: k.nama_kegiatan,
+        jenis_kegiatan: k.jenis_kegiatan,
+        tanggal: k.tanggal,
+        lokasi: k.lokasi || '-',
+        bidangNama: k.Bidang ? k.Bidang.nama_bidang : 'Umum / Lembaga',
+        status: k.status,
+        hadir,
+        izin,
+        sakit,
+        alpa,
+        totalPeserta,
+        persenHadir
+      };
+    });
+
+    const rekapPerAnggota = anggotaList.map((a, idx) => {
+      const detAng = detailRows.filter(d => Number(d.anggotaId) === Number(a.id));
+      const hadir = detAng.filter(d => d.status_kehadiran === 'Hadir').length;
+      const izin = detAng.filter(d => d.status_kehadiran === 'Izin').length;
+      const sakit = detAng.filter(d => d.status_kehadiran === 'Sakit').length;
+      const alpa = detAng.filter(d => d.status_kehadiran === 'Alpa').length;
+      const totalSesi = kegiatanList.length;
+      const persen = totalSesi > 0 ? Number(((hadir / totalSesi) * 100).toFixed(1)) : 0;
+      return {
+        id: a.id,
+        no_anggota: a.no_anggota || String(idx + 1),
+        nama_lengkap: a.nama_lengkap,
+        daerah: a.korda || '-',
+        unsur: a.unsur || 'Anggota',
+        jabatan: a.jabatan || a.unsur || '-',
+        bidangNama: a.Bidang ? a.Bidang.nama_bidang : '-',
+        hadir,
+        izin,
+        sakit,
+        alpa,
+        totalSesi,
+        persen
+      };
+    }).sort((x, y) => y.hadir - x.hadir || x.nama_lengkap.localeCompare(y.nama_lengkap));
+
+    const daerahMap = new Map();
+    DAERAH_STANDAR_OPTIONS.forEach(d => daerahMap.set(d, { daerah: d, hadir: 0, izin: 0, sakit: 0, alpa: 0 }));
+    const anggotaDaerahLookup = new Map();
+    anggotaList.forEach(a => {
+      const d = String(a.korda || 'LAINNYA').trim().toUpperCase() || 'LAINNYA';
+      anggotaDaerahLookup.set(Number(a.id), d);
+      if (!daerahMap.has(d)) daerahMap.set(d, { daerah: d, hadir: 0, izin: 0, sakit: 0, alpa: 0 });
+    });
+    detailRows.forEach(det => {
+      const d = anggotaDaerahLookup.get(Number(det.anggotaId));
+      if (!d || !daerahMap.has(d)) return;
+      const bucket = daerahMap.get(d);
+      if (det.status_kehadiran === 'Hadir') bucket.hadir++;
+      else if (det.status_kehadiran === 'Izin') bucket.izin++;
+      else if (det.status_kehadiran === 'Sakit') bucket.sakit++;
+      else if (det.status_kehadiran === 'Alpa') bucket.alpa++;
+    });
+
+    const rekapPerDaerah = Array.from(daerahMap.values()).filter(
+      item => DAERAH_STANDAR_OPTIONS.includes(item.daerah) || (item.hadir + item.izin + item.sakit + item.alpa) > 0
+    );
+
+    const totalHadirAll = rekapPerKegiatan.reduce((s, r) => s + r.hadir, 0);
+    const totalSlotAll = kegiatanList.length * anggotaList.length;
+    const rataRataKehadiran = totalSlotAll > 0 ? ((totalHadirAll / totalSlotAll) * 100).toFixed(1) : '0.0';
+
+    const ringkasan = {
+      totalKegiatan: kegiatanList.length,
+      totalAnggota: anggotaList.length,
+      totalHadir: totalHadirAll,
+      rataRataKehadiran
+    };
+
+    const daerahSet = new Set(DAERAH_STANDAR_OPTIONS);
+    anggotaList.forEach(a => {
+      const d = String(a.korda || '').trim().toUpperCase();
+      if (d) daerahSet.add(d);
+    });
+
+    return res.render('anggota_rekap', {
+      pengaturan,
+      userSession: user,
+      lembagaData,
+      access,
+      semuaBidang,
+      ringkasan,
+      rekapPerKegiatan,
+      rekapPerAnggota,
+      rekapPerDaerah,
+      jenisKegiatanOptions: JENIS_KEGIATAN_OPTIONS,
+      daftarDaerah: Array.from(daerahSet),
+      unsurOptions: UNSUR_ANGGOTA_OPTIONS,
+      tahunFilter,
+      jenisFilter,
+      daerahFilter,
+      unsurFilter,
+      bidangFilter
+    });
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/rekap:', err);
+    return res.status(500).send('Terjadi kesalahan saat memuat Laporan & Rekap Kehadiran: ' + err.message);
+  }
+});
+
+router.get('/anggota/rekap/export-excel', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || !access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Export Excel Rekap Kehadiran hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota/rekap');
+    }
+
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembaga = await Lembaga.findByPk(lembagaId, { attributes: ['nama_organisasi'] });
+    const tahunFilter = String(req.query.tahun || tahunAktifInt).trim();
+
+    const whereKeg = { lembagaId };
+    if (tahunFilter && tahunFilter !== 'all') {
+      whereKeg.tanggal = { [Op.like]: `${tahunFilter}-%` };
+    }
+
+    const [kegiatanList, anggotaList] = await Promise.all([
+      KegiatanPresensi.findAll({ where: whereKeg, order: [['tanggal', 'ASC'], ['id', 'ASC']] }),
+      Anggota.findAll({
+        where: { lembagaId },
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['nama_bidang'], required: false }],
+        order: [['nama_lengkap', 'ASC']]
+      })
+    ]);
+
+    const kegIds = kegiatanList.map(k => k.id);
+    const detailRows = kegIds.length > 0
+      ? await PresensiDetail.findAll({ where: { lembagaId, kegiatanId: { [Op.in]: kegIds } }, raw: true })
+      : [];
+
+    const wb = new ExcelJS.Workbook();
+    const wsKeg = wb.addWorksheet('Rekap Per Kegiatan');
+    const hdrKeg = wsKeg.addRow(['No', 'Tanggal', 'Jenis Kegiatan', 'Nama Kegiatan', 'Lokasi', 'Hadir', 'Izin', 'Sakit', 'Alpa', 'Total Anggota', 'Persentase Hadir (%)']);
+    hdrKeg.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    hdrKeg.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+
+    kegiatanList.forEach((k, idx) => {
+      const detKeg = detailRows.filter(d => Number(d.kegiatanId) === Number(k.id));
+      const hadir = detKeg.filter(d => d.status_kehadiran === 'Hadir').length;
+      const izin = detKeg.filter(d => d.status_kehadiran === 'Izin').length;
+      const sakit = detKeg.filter(d => d.status_kehadiran === 'Sakit').length;
+      const alpa = detKeg.filter(d => d.status_kehadiran === 'Alpa').length;
+      const pct = anggotaList.length > 0 ? Number(((hadir / anggotaList.length) * 100).toFixed(1)) : 0;
+      wsKeg.addRow([idx + 1, k.tanggal, k.jenis_kegiatan, k.nama_kegiatan, k.lokasi || '-', hadir, izin, sakit, alpa, anggotaList.length, pct]);
+    });
+    wsKeg.columns = [{ width: 6 }, { width: 14 }, { width: 18 }, { width: 34 }, { width: 22 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 14 }, { width: 18 }];
+
+    const wsAng = wb.addWorksheet('Keaktifan Per Anggota');
+    const hdrAng = wsAng.addRow(['No', 'Nama Anggota', 'Daerah', 'Unsur', 'Jabatan', 'Bidang', 'Total Kegiatan', 'Hadir', 'Izin', 'Sakit', 'Alpa', 'Keaktifan (%)']);
+    hdrAng.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    hdrAng.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+
+    anggotaList.forEach((a, idx) => {
+      const detAng = detailRows.filter(d => Number(d.anggotaId) === Number(a.id));
+      const hadir = detAng.filter(d => d.status_kehadiran === 'Hadir').length;
+      const izin = detAng.filter(d => d.status_kehadiran === 'Izin').length;
+      const sakit = detAng.filter(d => d.status_kehadiran === 'Sakit').length;
+      const alpa = detAng.filter(d => d.status_kehadiran === 'Alpa').length;
+      const pct = kegiatanList.length > 0 ? Number(((hadir / kegiatanList.length) * 100).toFixed(1)) : 0;
+      wsAng.addRow([
+        idx + 1,
+        a.nama_lengkap,
+        a.korda || '-',
+        a.unsur || 'Anggota',
+        a.jabatan || a.unsur || '-',
+        a.Bidang ? a.Bidang.nama_bidang : '-',
+        kegiatanList.length,
+        hadir,
+        izin,
+        sakit,
+        alpa,
+        pct
+      ]);
+    });
+    wsAng.columns = [{ width: 6 }, { width: 30 }, { width: 14 }, { width: 15 }, { width: 28 }, { width: 24 }, { width: 14 }, { width: 9 }, { width: 9 }, { width: 9 }, { width: 9 }, { width: 15 }];
+
+    const namaFile = `Laporan_Kehadiran_${String((lembaga && lembaga.nama_organisasi) || 'Lembaga').replace(/[^a-zA-Z0-9]+/g, '_')}_${tahunFilter}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${namaFile}"`);
+    await wb.xlsx.write(res);
+    return res.end();
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/rekap/export-excel:', err);
+    return res.status(500).send('Gagal mengekspor laporan kehadiran: ' + err.message);
+  }
+});
+
+
+// =========================================================================
+// SUB-MENU MANAJEMEN ANGGOTA: CETAK DAFTAR HADIR MANUAL (SEMUA LEMBAGA)
+// =========================================================================
+const URUTAN_UNSUR_STRUKTUR = {
+  'Pembina': 1,
+  'Ketua': 2,
+  'Wakil Ketua': 3,
+  'Sekretaris': 4,
+  'Bendahara': 5,
+  'Bidang': 6,
+  'Anggota': 7
+};
+
+function formatHariTanggalIndo(isoDateStr) {
+  const hariNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const bulanNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  let dt = new Date();
+  const raw = String(isoDateStr || '').trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const parsed = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (!isNaN(parsed.getTime())) dt = parsed;
+  }
+  return `${hariNames[dt.getDay()]}, ${dt.getDate()} ${bulanNames[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
+function getNamaBulanIndo(isoDateStr) {
+  const bulanNames = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
+  let dt = new Date();
+  const raw = String(isoDateStr || '').trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const parsed = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (!isNaN(parsed.getTime())) dt = parsed;
+  }
+  return bulanNames[dt.getMonth()];
+}
+
+function terapkanFilterKelompokDaftarHadir(whereClause, kelompok) {
+  const k = String(kelompok || 'all').trim();
+  if (!k || k === 'all') return;
+  if (k === 'Pengurus Harian') {
+    whereClause.unsur = { [Op.in]: ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara'] };
+  } else if (k === 'Pengurus Pleno') {
+    whereClause.unsur = { [Op.in]: ['Pembina', 'Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Bidang'] };
+  } else {
+    whereClause.unsur = k;
+  }
+}
+
+router.get('/anggota/cetak-daftar-hadir', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    if (!lembagaId) return res.redirect('/lembaga-admin');
+
+    const access = resolveAnggotaAccess(user);
+    if (!access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Sub-menu Cetak Daftar Hadir hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembagaData = await Lembaga.findByPk(lembagaId);
+    const isSenkom = isSenkomLembaga(lembagaData);
+    const isLdii = isLdiiLembaga(lembagaData) && access.isCentral;
+
+    const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
+    const whereKegiatan = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      whereKegiatan[Op.or] = [{ bidangId: access.lockedBidangId }, { bidangId: null }];
+    }
+    const daftarKegiatan = await KegiatanPresensi.findAll({
+      where: whereKegiatan,
+      order: [['tanggal', 'DESC'], ['id', 'DESC']],
+      raw: true
+    });
+
+    const kegiatanIdParam = parsePositiveInt(req.query.kegiatanId);
+    const kegiatanTerpilih = kegiatanIdParam
+      ? daftarKegiatan.find(k => Number(k.id) === Number(kegiatanIdParam)) || null
+      : null;
+
+    let kelompokFilter = String(req.query.kelompok || 'all').trim();
+    let daerahFilter = String(req.query.daerah || 'all').trim();
+    let bidangFilter = String(req.query.bidangId || 'all').trim();
+    const pcFilter = isLdii ? String(req.query.pc || 'all').trim().toUpperCase() : 'all';
+    const qFilter = String(req.query.q || '').trim();
+
+    if (kegiatanTerpilih && !req.query.kelompok && kegiatanTerpilih.target_unsur && kegiatanTerpilih.target_unsur !== 'Semua') {
+      kelompokFilter = kegiatanTerpilih.target_unsur === 'Pengurus Inti & Bidang'
+        ? 'Pengurus Pleno'
+        : (kegiatanTerpilih.target_unsur === 'Pimpinan' ? 'Pengurus Harian' : kegiatanTerpilih.target_unsur);
+    }
+    if (kegiatanTerpilih && !req.query.daerah && kegiatanTerpilih.target_daerah && kegiatanTerpilih.target_daerah !== 'Semua') {
+      daerahFilter = kegiatanTerpilih.target_daerah;
+    }
+
+    const baseWhere = { lembagaId };
+    if (access.lockedBidangId !== null) {
+      baseWhere.bidangId = access.lockedBidangId;
+    }
+
+    const filteredWhere = { ...baseWhere };
+    if (isLdii && pcFilter && pcFilter !== 'ALL') {
+      filteredWhere.nama_pc = pcFilter;
+      filteredWhere.tingkat_struktur = { [Op.in]: ['PC', 'PAC'] };
+    } else if (isLdii && kelompokFilter === 'PC_PAC') {
+      filteredWhere.tingkat_struktur = { [Op.in]: ['PC', 'PAC'] };
+    } else {
+      terapkanFilterKelompokDaftarHadir(filteredWhere, kelompokFilter);
+    }
+
+    if (daerahFilter && daerahFilter !== 'all') {
+      filteredWhere.korda = daerahFilter;
+    }
+    if (access.lockedBidangId === null && bidangFilter && bidangFilter !== 'all') {
+      if (bidangFilter === 'none') filteredWhere.bidangId = null;
+      else {
+        const bId = parsePositiveInt(bidangFilter);
+        if (bId) filteredWhere.bidangId = bId;
+      }
+    }
+    if (qFilter) {
+      filteredWhere[Op.or] = [
+        { nama_lengkap: { [Op.iLike]: `%${qFilter}%` } },
+        { jabatan: { [Op.iLike]: `%${qFilter}%` } },
+        { nik: { [Op.iLike]: `%${qFilter}%` } },
+        { no_kta: { [Op.iLike]: `%${qFilter}%` } },
+        { callsign: { [Op.iLike]: `%${qFilter}%` } },
+        { callsign_nas: { [Op.iLike]: `%${qFilter}%` } },
+        { nama_pc: { [Op.iLike]: `%${qFilter}%` } },
+        { nama_pac: { [Op.iLike]: `%${qFilter}%` } }
+      ];
+    }
+
+    const [scopeDaerahRows, anggotaRows] = await Promise.all([
+      Anggota.findAll({ where: baseWhere, attributes: ['korda', 'nama_pc'], raw: true }),
+      Anggota.findAll({
+        where: filteredWhere,
+        include: [{ model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'], required: false }],
+        order: [['id', 'ASC']]
+      })
+    ]);
+
+    const plainList = anggotaRows.map(r => (r.get ? r.get({ plain: true }) : r));
+    const daftarAnggota = isLdii
+      ? urutkanAnggotaDenganPcPac(plainList, true)
+      : plainList.sort((a, b) => {
+          const rankA = URUTAN_UNSUR_STRUKTUR[a.unsur] || 99;
+          const rankB = URUTAN_UNSUR_STRUKTUR[b.unsur] || 99;
+          if (rankA !== rankB) return rankA - rankB;
+          const noA = parsePositiveInt(a.no_anggota) || 999999;
+          const noB = parsePositiveInt(b.no_anggota) || 999999;
+          if (noA !== noB) return noA - noB;
+          return Number(a.id) - Number(b.id);
+        });
+
+    // Susun blok kesatuan PC & PAC berurutan untuk format cetak khusus LDII
+    const pcPacBlocks = [];
+    if (isLdii) {
+      const pcPacOnly = daftarAnggota.filter(a => ['PC', 'PAC'].includes(String(a.tingkat_struktur || '').toUpperCase()));
+      const pcGroupMap = new Map();
+      pcPacOnly.forEach(item => {
+        const pcName = normalisasiNamaWilayahLdii(item.nama_pc, /^PC\s+/i) || 'LAINNYA';
+        if (!pcGroupMap.has(pcName)) {
+          pcGroupMap.set(pcName, { nama_pc: pcName, pcMembers: [], pacMap: new Map() });
+        }
+        const grp = pcGroupMap.get(pcName);
+        if (String(item.tingkat_struktur).toUpperCase() === 'PC') {
+          grp.pcMembers.push(item);
+        } else {
+          const pacName = normalisasiNamaWilayahLdii(item.nama_pac, /^PAC\s+/i) || 'PAC';
+          if (!grp.pacMap.has(pacName)) {
+            grp.pacMap.set(pacName, { nama_pac: pacName, urutan_pac: Number(item.urutan_pac || 0), members: [] });
+          }
+          grp.pacMap.get(pacName).members.push(item);
+        }
+      });
+
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let pcIdx = 0;
+      pcGroupMap.forEach((grp) => {
+        const hurufPc = alphabet[pcIdx] || String(pcIdx + 1);
+        pcIdx++;
+        const kPc = grp.pcMembers.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('ketua')) || grp.pcMembers[0] || null;
+        const sPc = grp.pcMembers.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('sekretaris')) || (grp.pcMembers[1] !== kPc ? grp.pcMembers[1] : null) || null;
+        pcPacBlocks.push({
+          kodeUrut: hurufPc,
+          tipe: 'PC',
+          labelWilayah: `PC ${grp.nama_pc}`,
+          ketua: kPc,
+          sekretaris: sPc
+        });
+
+        const sortedPacs = Array.from(grp.pacMap.values()).sort((a, b) => a.urutan_pac - b.urutan_pac);
+        sortedPacs.forEach((pItem, pIdx) => {
+          const kPac = pItem.members.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('ketua')) || pItem.members[0] || null;
+          const sPac = pItem.members.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('sekretaris')) || (pItem.members[1] !== kPac ? pItem.members[1] : null) || null;
+          pcPacBlocks.push({
+            kodeUrut: String(pIdx + 1),
+            tipe: 'PAC',
+            labelWilayah: `PAC ${pItem.nama_pac}`,
+            ketua: kPac,
+            sekretaris: sPac
+          });
+        });
+      });
+    }
+
+    const daerahSet = new Set(DAERAH_STANDAR_OPTIONS);
+    const pcSet = new Set();
+    scopeDaerahRows.forEach(r => {
+      const d = String(r.korda || '').trim().toUpperCase();
+      if (d) daerahSet.add(d);
+      const p = String(r.nama_pc || '').trim().toUpperCase();
+      if (p) pcSet.add(p);
+    });
+
+    const tglRef = kegiatanTerpilih ? kegiatanTerpilih.tanggal : new Date().toISOString().slice(0, 10);
+    const hariTanggalDefault = formatHariTanggalIndo(tglRef);
+    const bulanDefault = getNamaBulanIndo(tglRef);
+
+    const modePcPacDefault = isLdii && ((pcFilter && pcFilter !== 'ALL') || kelompokFilter === 'PC_PAC');
+
+    let subJudulDefault = 'DAFTAR ANGGOTA & PENGURUS';
+    if (access.lockedBidangId !== null) {
+      const bObj = semuaBidang.find(b => Number(b.id) === Number(access.lockedBidangId));
+      subJudulDefault = String((user && user.nama_bidang) || (bObj && bObj.nama_bidang) || 'PENGURUS BIDANG').toUpperCase();
+    } else if (isLdii && pcFilter && pcFilter !== 'ALL') {
+      subJudulDefault = `PC DAN PAC LDII KECAMATAN ${pcFilter}`;
+    } else if (isLdii && kelompokFilter === 'PC_PAC') {
+      subJudulDefault = `PC DAN PAC ${String((lembagaData && lembagaData.nama_organisasi) || 'LDII').toUpperCase()}`;
+    } else if (kegiatanTerpilih) {
+      subJudulDefault = String(kegiatanTerpilih.nama_kegiatan || '').toUpperCase();
+    } else if (kelompokFilter !== 'all') {
+      subJudulDefault = `${kelompokFilter.toUpperCase()} ${String((lembagaData && lembagaData.nama_organisasi) || '').toUpperCase()}`.trim();
+    } else if (daerahFilter !== 'all') {
+      subJudulDefault = `DAERAH ${daerahFilter.toUpperCase()}`;
+    } else if (lembagaData && lembagaData.nama_organisasi) {
+      subJudulDefault = String(lembagaData.nama_organisasi).toUpperCase();
+    }
+
+    return res.render('anggota_cetak_daftar_hadir', {
+      pengaturan,
+      userSession: user,
+      lembagaData,
+      isSenkom,
+      isLdii,
+      access,
+      semuaBidang,
+      daftarKegiatan,
+      kegiatanTerpilih,
+      daftarAnggota,
+      pcPacBlocks,
+      modePcPacDefault,
+      daftarDaerah: Array.from(daerahSet),
+      daftarPc: Array.from(pcSet).sort((x, y) => x.localeCompare(y, 'id')),
+      kelompokFilter,
+      daerahFilter,
+      bidangFilter,
+      pcFilter,
+      qFilter,
+      tahunAktifInt,
+      hariTanggalDefault,
+      bulanDefault,
+      subJudulDefault
+    });
+  } catch (err) {
+    console.error('Error GET /lembaga-admin/anggota/cetak-daftar-hadir:', err);
+    return res.status(500).send('Terjadi kesalahan saat memuat Cetak Daftar Hadir: ' + err.message);
+  }
+});
+
+router.get('/anggota/cetak-daftar-hadir/export-excel', isLoggedIn, async (req, res) => {
+  try {
+    await ensurePresensiTables();
+    const user = req.session.user;
+    const lembagaId = getActiveLembagaId(user);
+    const access = resolveAnggotaAccess(user);
+
+    if (!lembagaId || !access.isCentral) {
+      req.session.error_msg = 'Akses ditolak. Export Excel Daftar Hadir hanya tersedia untuk Admin dan Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota/cetak-daftar-hadir');
+    }
+
+    const pengaturan = await getCachedPengaturan();
+    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const lembagaData = await Lembaga.findByPk(lembagaId);
+    const isSenkom = isSenkomLembaga(lembagaData);
+    const isLdii = isLdiiLembaga(lembagaData);
+
+    const kelompokFilter = String(req.query.kelompok || 'all').trim();
+    const daerahFilter = String(req.query.daerah || 'all').trim();
+    const bidangFilter = String(req.query.bidangId || 'all').trim();
+    const pcFilter = isLdii ? String(req.query.pc || 'all').trim().toUpperCase() : 'all';
+    const formatTabel = String(req.query.format_tabel || '').trim();
+    const qFilter = String(req.query.q || '').trim();
+    const judulDokumen = String(req.query.judul || (isSenkom ? 'DAFTAR HADIR MUSYAWAROH' : 'DAFTAR HADIR')).trim();
+    const subJudulDokumen = String(req.query.subjudul || (lembagaData ? lembagaData.nama_organisasi : '')).trim();
+    const hariTanggalDokumen = String(req.query.haritanggal || formatHariTanggalIndo()).trim();
+    const barisKosong = Math.min(Math.max(parseInt(req.query.baris_kosong || '0', 10) || 0, 0), 50);
+
+    const whereClause = { lembagaId };
+    if (isLdii && pcFilter && pcFilter !== 'ALL') {
+      whereClause.nama_pc = pcFilter;
+      whereClause.tingkat_struktur = { [Op.in]: ['PC', 'PAC'] };
+    } else if (isLdii && kelompokFilter === 'PC_PAC') {
+      whereClause.tingkat_struktur = { [Op.in]: ['PC', 'PAC'] };
+    } else {
+      terapkanFilterKelompokDaftarHadir(whereClause, kelompokFilter);
+    }
+    if (daerahFilter && daerahFilter !== 'all') whereClause.korda = daerahFilter;
+    if (bidangFilter && bidangFilter !== 'all') {
+      if (bidangFilter === 'none') whereClause.bidangId = null;
+      else {
+        const bId = parsePositiveInt(bidangFilter);
+        if (bId) whereClause.bidangId = bId;
+      }
+    }
+    if (qFilter) {
+      whereClause[Op.or] = [
+        { nama_lengkap: { [Op.iLike]: `%${qFilter}%` } },
+        { jabatan: { [Op.iLike]: `%${qFilter}%` } },
+        { nik: { [Op.iLike]: `%${qFilter}%` } },
+        { no_kta: { [Op.iLike]: `%${qFilter}%` } }
+      ];
+    }
+
+    const anggotaRows = await Anggota.findAll({
+      where: whereClause,
+      include: [{ model: Bidang, as: 'Bidang', attributes: ['nama_bidang'], required: false }],
+      order: [['id', 'ASC']]
+    });
+
+    const daftarAnggota = anggotaRows
+      .map(r => (r.get ? r.get({ plain: true }) : r))
+      .sort((a, b) => {
+        const rankA = URUTAN_UNSUR_STRUKTUR[a.unsur] || 99;
+        const rankB = URUTAN_UNSUR_STRUKTUR[b.unsur] || 99;
+        if (rankA !== rankB) return rankA - rankB;
+        const noA = parsePositiveInt(a.no_anggota) || 999999;
+        const noB = parsePositiveInt(b.no_anggota) || 999999;
+        if (noA !== noB) return noA - noB;
+        return Number(a.id) - Number(b.id);
+      });
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Daftar Hadir');
+
+    if (isLdii && formatTabel === 'pc_pac') {
+      const sortedPcPac = urutkanAnggotaDenganPcPac(
+        daftarAnggota.filter(a => ['PC', 'PAC'].includes(String(a.tingkat_struktur || '').toUpperCase())),
+        true
+      );
+      const pcGroupMap = new Map();
+      sortedPcPac.forEach(item => {
+        const pcName = normalisasiNamaWilayahLdii(item.nama_pc, /^PC\s+/i) || 'LAINNYA';
+        if (!pcGroupMap.has(pcName)) {
+          pcGroupMap.set(pcName, { nama_pc: pcName, pcMembers: [], pacMap: new Map() });
+        }
+        const grp = pcGroupMap.get(pcName);
+        if (String(item.tingkat_struktur).toUpperCase() === 'PC') {
+          grp.pcMembers.push(item);
+        } else {
+          const pacName = normalisasiNamaWilayahLdii(item.nama_pac, /^PAC\s+/i) || 'PAC';
+          if (!grp.pacMap.has(pacName)) {
+            grp.pacMap.set(pacName, { nama_pac: pacName, urutan_pac: Number(item.urutan_pac || 0), members: [] });
+          }
+          grp.pacMap.get(pacName).members.push(item);
+        }
+      });
+
+      const blocks = [];
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let pcIdx = 0;
+      pcGroupMap.forEach((grp) => {
+        const kPc = grp.pcMembers.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('ketua')) || grp.pcMembers[0] || null;
+        const sPc = grp.pcMembers.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('sekretaris')) || (grp.pcMembers[1] !== kPc ? grp.pcMembers[1] : null) || null;
+        blocks.push({ kodeUrut: alphabet[pcIdx++] || String(pcIdx), labelWilayah: `PC ${grp.nama_pc}`, ketua: kPc, sekretaris: sPc });
+
+        Array.from(grp.pacMap.values()).sort((a, b) => a.urutan_pac - b.urutan_pac).forEach((pItem, pIdx) => {
+          const kPac = pItem.members.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('ketua')) || pItem.members[0] || null;
+          const sPac = pItem.members.find(m => String(m.jabatan || m.unsur).toLowerCase().includes('sekretaris')) || (pItem.members[1] !== kPac ? pItem.members[1] : null) || null;
+          blocks.push({ kodeUrut: String(pIdx + 1), labelWilayah: `PAC ${pItem.nama_pac}`, ketua: kPac, sekretaris: sPac });
+        });
+      });
+
+      for (let b = 0; b < barisKosong; b++) {
+        blocks.push({ kodeUrut: String(blocks.length + 1), labelWilayah: 'PAC ........................', ketua: null, sekretaris: null });
+      }
+
+      ws.mergeCells('A1:I1');
+      ws.getCell('A1').value = judulDokumen;
+      ws.getCell('A1').font = { bold: true, size: 14 };
+      ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+
+      ws.mergeCells('A2:I2');
+      ws.getCell('A2').value = subJudulDokumen;
+      ws.getCell('A2').font = { bold: true, size: 12 };
+      ws.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+
+      ws.mergeCells('A3:I3');
+      ws.getCell('A3').value = `TAHUN ${tahunAktifInt}`;
+      ws.getCell('A3').font = { bold: true, size: 12 };
+      ws.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
+
+      ws.getCell('A4').value = `HARI, TANGGAL : ${hariTanggalDokumen}`;
+      ws.getCell('A4').font = { bold: true, size: 10 };
+      ws.getCell('H4').value = daerahFilter !== 'all' ? `DAERAH : ${daerahFilter}` : 'DAERAH :';
+      ws.getCell('H4').font = { bold: true, size: 10 };
+
+      const hdr = ws.addRow(['NO', 'PC/PAC', 'Nama', '', '', '', 'No. HP', 'TTD', '']);
+      hdr.height = 24;
+      hdr.font = { bold: true, size: 11 };
+      ws.mergeCells('C5:F5');
+      ws.mergeCells('H5:I5');
+      hdr.eachCell(c => {
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+        c.border = { top: { style: 'medium' }, bottom: { style: 'medium' }, left: { style: 'thin' }, right: { style: 'thin' } };
+      });
+
+      let curRow = 6;
+      blocks.forEach(blk => {
+        const r1 = ws.addRow([
+          blk.kodeUrut,
+          blk.labelWilayah,
+          'Ketua',
+          ':',
+          1,
+          blk.ketua ? blk.ketua.nama_lengkap : '',
+          blk.ketua ? (blk.ketua.no_hp || '') : '',
+          1,
+          ''
+        ]);
+        const r2 = ws.addRow([
+          '',
+          '',
+          'Sekretaris',
+          ':',
+          2,
+          blk.sekretaris ? blk.sekretaris.nama_lengkap : '',
+          blk.sekretaris ? (blk.sekretaris.no_hp || '') : '',
+          '',
+          2
+        ]);
+        r1.height = 22;
+        r2.height = 22;
+
+        ws.mergeCells(`A${curRow}:A${curRow + 1}`);
+        ws.mergeCells(`B${curRow}:B${curRow + 1}`);
+        ws.mergeCells(`H${curRow}:H${curRow + 1}`);
+        ws.mergeCells(`I${curRow}:I${curRow + 1}`);
+
+        [r1, r2].forEach(rowObj => {
+          rowObj.eachCell((cell, colIdx) => {
+            cell.font = { size: 10, bold: colIdx <= 2 };
+            cell.alignment = {
+              vertical: colIdx >= 8 ? 'top' : 'middle',
+              horizontal: [1, 2, 4, 5].includes(colIdx) ? 'center' : 'left'
+            };
+            cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+          });
+        });
+        curRow += 2;
+      });
+
+      ws.columns = [
+        { width: 6 }, { width: 22 }, { width: 12 }, { width: 3 }, { width: 4 },
+        { width: 28 }, { width: 16 }, { width: 13 }, { width: 13 }
+      ];
+
+      const namaFilePcPac = `Daftar_Hadir_PC_PAC_${pcFilter !== 'ALL' ? pcFilter : 'LDII'}.xlsx`;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${namaFilePcPac}"`);
+      await wb.xlsx.write(res);
+      return res.end();
+    }
+
+    const lastColLetter = isSenkom ? 'H' : 'E';
+
+    ws.mergeCells(`A1:${lastColLetter}1`);
+    ws.getCell('A1').value = judulDokumen;
+    ws.getCell('A1').font = { bold: true, size: 14 };
+    ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    ws.mergeCells(`A2:${lastColLetter}2`);
+    ws.getCell('A2').value = subJudulDokumen || (lembagaData ? lembagaData.nama_organisasi : '');
+    ws.getCell('A2').font = { bold: true, size: 12 };
+    ws.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    ws.mergeCells(`A3:${lastColLetter}3`);
+    ws.getCell('A3').value = (lembagaData && lembagaData.alamat) ? `Sekretariat : ${lembagaData.alamat}` : `TAHUN ${tahunAktifInt}`;
+    ws.getCell('A3').font = { size: 10 };
+    ws.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
+
+    ws.getCell('A4').value = `Hari, Tanggal : ${hariTanggalDokumen}`;
+    ws.getCell('A4').font = { bold: true, size: 10 };
+    ws.getCell(`${lastColLetter}4`).value = daerahFilter !== 'all' ? `DAERAH : ${daerahFilter}` : `TAHUN ${tahunAktifInt}`;
+    ws.getCell(`${lastColLetter}4`).font = { bold: true, size: 10 };
+    ws.getCell(`${lastColLetter}4`).alignment = { horizontal: 'right' };
+
+    const headerValues = isSenkom
+      ? ['NO', 'NAMA', 'JABATAN', 'Call Sign', 'Call Signnas', 'NO. TELP/HP', 'TANDA TANGAN', '']
+      : ['NO', 'NAMA', 'JABATAN', 'TTD', ''];
+
+    const hdrRow = ws.addRow(headerValues);
+    hdrRow.height = 24;
+    hdrRow.font = { bold: true, size: 11 };
+    if (isSenkom) {
+      ws.mergeCells('G5:H5');
+    } else {
+      ws.mergeCells('D5:E5');
+    }
+    hdrRow.eachCell((cell) => {
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = {
+        top: { style: 'medium' },
+        bottom: { style: 'medium' },
+        left: { style: 'thin' },
+        right: { style: 'thin' }
+      };
+    });
+
+    const totalBaris = daftarAnggota.length + barisKosong;
+    for (let i = 0; i < totalBaris; i++) {
+      const noUrut = i + 1;
+      const item = daftarAnggota[i] || null;
+      const isOdd = noUrut % 2 === 1;
+      const vals = isSenkom
+        ? [
+            noUrut,
+            item ? item.nama_lengkap : '',
+            item ? (item.jabatan || item.unsur || '') : '',
+            item ? (item.callsign || '') : '',
+            item ? (item.callsign_nas || '') : '',
+            item ? (item.no_hp || '') : '',
+            isOdd ? `${noUrut}.` : '',
+            !isOdd ? `${noUrut}.` : ''
+          ]
+        : [
+            noUrut,
+            item ? item.nama_lengkap : '',
+            item ? (item.jabatan || item.unsur || '') : '',
+            isOdd ? `${noUrut}.` : '',
+            !isOdd ? `${noUrut}.` : ''
+          ];
+
+      const r = ws.addRow(vals);
+      r.height = 24;
+      r.eachCell((cell, colNum) => {
+        cell.font = { size: 10, bold: colNum === 1 };
+        cell.alignment = {
+          vertical: 'middle',
+          horizontal: colNum === 1 ? 'center' : 'left'
+        };
+        cell.border = {
+          top: { style: 'thin' },
+          bottom: { style: 'thin' },
+          left: { style: 'thin' },
+          right: { style: 'thin' }
+        };
+      });
+    }
+
+    ws.columns = isSenkom
+      ? [
+          { width: 6 }, { width: 32 }, { width: 24 }, { width: 12 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 14 }
+        ]
+      : [
+          { width: 6 }, { width: 34 }, { width: 26 }, { width: 16 }, { width: 16 }
+        ];
+
+    const namaFile = `Daftar_Hadir_${String((lembagaData && lembagaData.nama_organisasi) || 'Lembaga').replace(/[^a-zA-Z0-9]+/g, '_')}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${namaFile}"`);
+    await wb.xlsx.write(res);
+    return res.end();
+  } catch (err) {
+    console.error('Error GET /anggota/cetak-daftar-hadir/export-excel:', err);
+    return res.status(500).send('Gagal mengekspor Excel Daftar Hadir: ' + err.message);
   }
 });
 
