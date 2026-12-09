@@ -4708,38 +4708,98 @@ function klasifikasiUnsurJabatan(jabatanText, unsurInput) {
   return 'Anggota';
 }
 
+function normalisasiTeksBidang(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[()[\]{}.,/\-]/g, ' ')
+    .replace(/\b(ketua|wakil|sekretaris|bendahara|anggota|pengurus|bidang|dan|serta|urusan|seksi|divisi|pemeliharaan|pemelihara|penegak|ketertiban|keamanan)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ekstrakSingkatanBidang(namaBidang) {
+  const raw = String(namaBidang || '');
+  const parenMatches = [];
+  const re = /\(([^)]+)\)/g;
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    const inside = String(m[1] || '').trim().toLowerCase();
+    if (inside) parenMatches.push(inside);
+  }
+  return parenMatches;
+}
+
 function cocokkanBidangDariTeks(bidangList, bidangInput, jabatanInput) {
   if (!Array.isArray(bidangList) || bidangList.length === 0) return null;
+
   const rawBidang = String(bidangInput || '').trim();
-  if (rawBidang) {
-    const asId = parsePositiveInt(rawBidang);
+  const rawJabatan = String(jabatanInput || '').trim();
+
+  const matchSetelahBidang = rawJabatan.match(/(?:ketua|wakil|anggota|pengurus)?\s*bidang\s+(.+)$/i);
+  const frasaBidangDariJabatan = matchSetelahBidang ? String(matchSetelahBidang[1] || '').trim() : '';
+
+  const kandidatTeks = [];
+  if (rawBidang) kandidatTeks.push(rawBidang);
+  if (frasaBidangDariJabatan) kandidatTeks.push(frasaBidangDariJabatan);
+  if (rawJabatan && !frasaBidangDariJabatan) kandidatTeks.push(rawJabatan);
+
+  for (const kandidat of kandidatTeks) {
+    const asId = parsePositiveInt(kandidat);
     if (asId) {
       const byId = bidangList.find(b => Number(b.id) === asId);
       if (byId) return byId.id;
     }
-    const lowB = rawBidang.toLowerCase();
-    const exactB = bidangList.find(b => String(b.nama_bidang || '').trim().toLowerCase() === lowB);
-    if (exactB) return exactB.id;
-    const partialB = bidangList.find(b => {
-      const nb = String(b.nama_bidang || '').trim().toLowerCase();
-      return nb && (nb.includes(lowB) || lowB.includes(nb));
-    });
-    if (partialB) return partialB.id;
-  }
 
-  const rawJabatan = String(jabatanInput || '').trim().toLowerCase();
-  if (rawJabatan) {
-    const stripped = rawJabatan
-      .replace(/^(ketua|wakil ketua|sekretaris|anggota|pengurus)\s+/i, '')
-      .trim();
+    const lowK = kandidat.toLowerCase().trim();
+    if (!lowK) continue;
+
+    const exactB = bidangList.find(b => String(b.nama_bidang || '').trim().toLowerCase() === lowK);
+    if (exactB) return exactB.id;
+
+    const cleanCode = lowK.replace(/^(ketua\s+bidang|wakil\s+bidang|anggota\s+bidang|bidang)\s+/i, '').trim();
+    const byCode = bidangList.find(b => {
+      const codes = ekstrakSingkatanBidang(b.nama_bidang);
+      return codes.includes(lowK) || codes.includes(cleanCode);
+    });
+    if (byCode) return byCode.id;
+
+    const normK = normalisasiTeksBidang(lowK);
+    const tokensK = normK ? normK.split(' ').filter(t => t.length >= 3) : [];
+    let bestMatch = null;
+    let bestScore = 0;
+
     for (const b of bidangList) {
       const nb = String(b.nama_bidang || '').trim().toLowerCase();
       if (!nb) continue;
-      if (rawJabatan.includes(nb) || (stripped.length >= 5 && nb.includes(stripped))) {
-        return b.id;
+      const isRoleLikeBidang = /^(ketua|wakil ketua|sekretaris|bendahara)$/i.test(nb.trim());
+      if (frasaBidangDariJabatan && isRoleLikeBidang) continue;
+
+      const codes = ekstrakSingkatanBidang(nb);
+      const normDb = normalisasiTeksBidang(nb);
+
+      let score = 0;
+      if (nb.includes(lowK) || lowK.includes(nb)) score += 10;
+      if (codes.some(c => c.length >= 2 && (lowK.includes(c) || cleanCode.includes(c)))) {
+        score += 11;
+      }
+      if (normK.length >= 3 && normDb && (normDb.includes(normK) || normK.includes(normDb))) {
+        score += 9;
+      }
+      if (tokensK.length > 0 && normDb) {
+        const matched = tokensK.filter(tk => normDb.includes(tk) || codes.some(c => c.includes(tk)));
+        if (matched.length === tokensK.length) score += 8 + matched.length;
+        else if (matched.length > 0) score += matched.length * 3;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = b;
       }
     }
+
+    if (bestMatch && bestScore >= 4) return bestMatch.id;
   }
+
   return null;
 }
 
