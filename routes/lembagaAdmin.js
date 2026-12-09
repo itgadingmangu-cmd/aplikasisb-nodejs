@@ -7338,6 +7338,36 @@ router.get('/anggota/rekap', isLoggedIn, async (req, res) => {
     const unsurFilter = String(req.query.unsur || 'all').trim();
     const bidangFilter = String(req.query.bidangId || 'all').trim();
 
+    let matchedBidangIds = null;
+    if (access.lockedBidangId !== null) {
+      const lockedObj = await Bidang.findByPk(access.lockedBidangId, { attributes: ["id", "nama_bidang"], raw: true });
+      if (lockedObj && lockedObj.nama_bidang) {
+        const sameRows = await Bidang.findAll({
+          where: { lembagaId, nama_bidang: lockedObj.nama_bidang },
+          attributes: ["id"],
+          raw: true
+        });
+        matchedBidangIds = sameRows.map(r => r.id);
+      } else {
+        matchedBidangIds = [access.lockedBidangId];
+      }
+    } else if (bidangFilter && bidangFilter !== 'all' && bidangFilter !== 'none') {
+      const bId = parsePositiveInt(bidangFilter);
+      if (bId) {
+        const bidangObj = await Bidang.findByPk(bId, { attributes: ["id", "nama_bidang"], raw: true });
+        if (bidangObj && bidangObj.nama_bidang) {
+          const sameRows = await Bidang.findAll({
+            where: { lembagaId, nama_bidang: bidangObj.nama_bidang },
+            attributes: ["id"],
+            raw: true
+          });
+          matchedBidangIds = sameRows.length > 0 ? sameRows.map(r => r.id) : [bId];
+        } else {
+          matchedBidangIds = [bId];
+        }
+      }
+    }
+
     const whereKeg = { lembagaId };
     if (tahunFilter && tahunFilter !== 'all') {
       whereKeg.tanggal = { [Op.like]: `${tahunFilter}-%` };
@@ -7346,23 +7376,21 @@ router.get('/anggota/rekap', isLoggedIn, async (req, res) => {
       whereKeg.jenis_kegiatan = jenisFilter;
     }
     if (access.lockedBidangId !== null) {
-      whereKeg.bidangId = access.lockedBidangId;
+      whereKeg.bidangId = matchedBidangIds && matchedBidangIds.length > 1 ? { [Op.in]: matchedBidangIds } : access.lockedBidangId;
     } else if (bidangFilter && bidangFilter !== 'all') {
       if (bidangFilter === 'none') whereKeg.bidangId = null;
-      else {
-        const bId = parsePositiveInt(bidangFilter);
-        if (bId) whereKeg.bidangId = bId;
+      else if (matchedBidangIds && matchedBidangIds.length > 0) {
+        whereKeg.bidangId = matchedBidangIds.length === 1 ? matchedBidangIds[0] : { [Op.in]: matchedBidangIds };
       }
     }
 
     const whereAnggota = { lembagaId };
     if (access.lockedBidangId !== null) {
-      whereAnggota.bidangId = access.lockedBidangId;
+      whereAnggota.bidangId = matchedBidangIds && matchedBidangIds.length > 1 ? { [Op.in]: matchedBidangIds } : access.lockedBidangId;
     } else if (bidangFilter && bidangFilter !== 'all') {
       if (bidangFilter === 'none') whereAnggota.bidangId = null;
-      else {
-        const bId = parsePositiveInt(bidangFilter);
-        if (bId) whereAnggota.bidangId = bId;
+      else if (matchedBidangIds && matchedBidangIds.length > 0) {
+        whereAnggota.bidangId = matchedBidangIds.length === 1 ? matchedBidangIds[0] : { [Op.in]: matchedBidangIds };
       }
     }
     if (daerahFilter && daerahFilter !== 'all') whereAnggota.korda = daerahFilter;
