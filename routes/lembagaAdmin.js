@@ -5804,17 +5804,78 @@ router.post('/anggota/import-excel', isLoggedIn, (req, res) => {
 
         let existing = null;
         if (modeUpdateDuplikat) {
-          const dupClauses = [];
-          if (nikRaw) dupClauses.push({ nik: nikRaw });
-          if (isSenkom && noKta) dupClauses.push({ no_kta: noKta });
-          if (noAnggota) dupClauses.push({ no_anggota: noAnggota, nama_lengkap: nama });
-          if (!nikRaw && !(isSenkom && noKta) && !noAnggota) dupClauses.push({ nama_lengkap: nama });
+          const normalizedNama = String(nama || "").trim().toLowerCase().replace(/\s+/g, " ");
+          const normalizedJabatan = String(jabatanVal || "").trim().toLowerCase().replace(/\s+/g, " ");
 
-          existing = await Anggota.findOne({ where: { lembagaId, [Op.or]: dupClauses } });
+          if (nikRaw) {
+            existing = await Anggota.findOne({
+              where: { lembagaId, nik: nikRaw },
+              order: [["id", "ASC"]]
+            });
+          }
+
+          if (!existing && isSenkom && noKta) {
+            existing = await Anggota.findOne({
+              where: { lembagaId, no_kta: noKta },
+              order: [["id", "ASC"]]
+            });
+          }
+
+          if (!existing && normalizedNama) {
+            const kandidatNama = await Anggota.findAll({
+              where: {
+                lembagaId,
+                [Op.and]: [
+                  Sequelize.where(
+                    Sequelize.fn("LOWER", Sequelize.fn("TRIM", Sequelize.col("nama_lengkap"))),
+                    normalizedNama
+                  )
+                ]
+              },
+              order: [["id", "ASC"]]
+            });
+
+            if (kandidatNama.length === 1) {
+              existing = kandidatNama[0];
+            } else if (kandidatNama.length > 1) {
+              existing =
+                kandidatNama.find(item => {
+                  const jDb = String(item.jabatan || "").trim().toLowerCase().replace(/\s+/g, " ");
+                  return normalizedJabatan && jDb === normalizedJabatan;
+                }) || kandidatNama[0];
+            }
+          }
         }
 
         if (existing) {
-          await existing.update(payload);
+          const updatePayload = {
+            nama_lengkap: nama,
+            korda: daerahVal ? daerahVal : existing.korda,
+            nik: nikRaw ? nikRaw : existing.nik,
+            tempat_lahir: tempatLahir ? tempatLahir : existing.tempat_lahir,
+            tanggal_lahir: tanggalLahir ? tanggalLahir : existing.tanggal_lahir,
+            golongan_darah: golDarah ? golDarah : existing.golongan_darah,
+            no_hp: noHpVal ? noHpVal : existing.no_hp,
+            alamat: alamatVal ? alamatVal : existing.alamat,
+            bidangId: bidangExcelVal ? targetBidangId : existing.bidangId,
+            unsur: jabatanVal ? unsurVal : existing.unsur,
+            jabatan: jabatanVal ? jabatanVal : existing.jabatan
+          };
+          if (noAnggota && existing.no_anggota) {
+            updatePayload.no_anggota = noAnggota;
+          }
+          if (nfcIdExcel) {
+            updatePayload.nfc_id = nfcIdExcel;
+            updatePayload.nfc_updated_at = new Date();
+          }
+          if (isSenkom) {
+            if (noKta) updatePayload.no_kta = noKta;
+            if (ktaMulai) updatePayload.kta_tanggal_mulai = ktaMulai;
+            if (ktaBerakhir) updatePayload.kta_tanggal_berakhir = ktaBerakhir;
+            if (callsignVal) updatePayload.callsign = callsignVal;
+            if (callsignNasVal) updatePayload.callsign_nas = callsignNasVal;
+          }
+          await existing.update(updatePayload);
           jumlahUpdate += 1;
         } else {
           await Anggota.create(payload);
