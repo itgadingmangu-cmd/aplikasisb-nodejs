@@ -208,14 +208,21 @@
                 <!-- Filter Nama, Daerah, Unsur, Bidang (dan Status KTA khusus Senkom) -->
                 <div class="card p-3 bg-white mb-4">
                     <form method="GET" action="/lembaga-admin/anggota" class="row g-2 align-items-end">
-                        <div class="<%= isSenkom ? 'col-md-3' : 'col-md-4' %>">
+                        <div class="<%= (access && access.isCentral) ? 'col-md-4' : 'col-md-7' %>">
                             <label class="form-label small fw-bold mb-1">
-                                <%= isSenkom ? 'Cari Nama / No. KTA / NIK / Callsign / HP' : 'Cari Nama / NIK / No. HP / Alamat' %>
+                                <%= isSenkom ? 'Cari Nama / No. KTA / Callsign / HP' : ((access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) ? 'Cari Nama / NIK / PC / PAC / HP' : 'Cari Nama / NIK / No. HP / Alamat') %>
                             </label>
-                            <input type="text" name="q" class="form-control form-control-sm" value="<%= qFilter || '' %>" placeholder="<%= isSenkom ? 'Ketik nama, KTA-..., NIK, callsign...' : 'Ketik nama, NIK, no. HP, alamat...' %>">
+                            <input
+                                type="text"
+                                name="q"
+                                class="form-control form-control-sm"
+                                value="<%= qFilter || '' %>"
+                                placeholder="<%= isSenkom ? 'Ketik nama, KTA, callsign...' : ((access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) ? 'Ketik nama, NIK, PC, PAC...' : 'Ketik nama, NIK, no. HP...') %>"
+                            >
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-bold mb-1">Pilih Daerah</label>
+
+                        <div class="<%= (access && access.isCentral) ? 'col-md-2' : 'col-md-3' %>">
+                            <label class="form-label small fw-bold mb-1">Daerah</label>
                             <select name="daerah" class="form-select form-select-sm">
                                 <option value="all" <%= daerahFilter === 'all' ? 'selected' : '' %>>Semua Daerah</option>
                                 <% (daftarDaerah || []).forEach(d => { %>
@@ -223,67 +230,68 @@
                                 <% }) %>
                             </select>
                         </div>
+
                         <% if (access && access.isCentral) { %>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Unsur / Struktur</label>
-                                <select name="unsur" class="form-select form-select-sm">
-                                    <option value="all" <%= unsurFilter === 'all' ? 'selected' : '' %>>Semua Unsur</option>
-                                    <% (unsurOptions || []).forEach(u => { %>
-                                        <option value="<%= u %>" <%= unsurFilter === u ? 'selected' : '' %>><%= u %></option>
-                                    <% }) %>
-                                </select>
-                            </div>
+                            <% if (typeof isLdii !== 'undefined' && isLdii) { %>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">Struktur / Unsur</label>
+                                    <select name="unsur" class="form-select form-select-sm">
+                                        <option value="all" <%= (unsurFilter === 'all' && tingkatFilter === 'all') ? 'selected' : '' %>>Semua Struktur</option>
+                                        <option value="PC_PAC" <%= (unsurFilter === 'PC_PAC' || tingkatFilter === 'PC_PAC') ? 'selected' : '' %>>Kesatuan PC & PAC</option>
+                                        <% (unsurOptions || []).forEach(u => { %>
+                                            <option value="<%= u %>" <%= unsurFilter === u ? 'selected' : '' %>><%= u %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">PC (Kecamatan)</label>
+                                    <select name="pc" class="form-select form-select-sm">
+                                        <option value="all" <%= pcFilter === 'all' ? 'selected' : '' %>>Semua PC</option>
+                                        <% (daftarPc || []).forEach(p => { %>
+                                            <option value="<%= p %>" <%= pcFilter === p ? 'selected' : '' %>>PC <%= p %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                            <% } else { %>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">Unsur / Struktur</label>
+                                    <select name="unsur" class="form-select form-select-sm">
+                                        <option value="all" <%= unsurFilter === 'all' ? 'selected' : '' %>>Semua Unsur</option>
+                                        <% (unsurOptions || []).forEach(u => { %>
+                                            <option value="<%= u %>" <%= unsurFilter === u ? 'selected' : '' %>><%= u %></option>
+                                        <% }) %>
+                                    </select>
+                                </div>
+                                <% if (isSenkom) { %>
+                                    <div class="col-md-2">
+                                        <label class="form-label small fw-bold mb-1">Status KTA</label>
+                                        <select name="ktaStatus" class="form-select form-select-sm">
+                                            <option value="all" <%= ktaStatusFilter === 'all' ? 'selected' : '' %>>Semua Status</option>
+                                            <option value="aktif" <%= ktaStatusFilter === 'aktif' ? 'selected' : '' %>>Aktif</option>
+                                            <option value="segera_habis" <%= ktaStatusFilter === 'segera_habis' ? 'selected' : '' %>>Segera Habis</option>
+                                            <option value="kedaluwarsa" <%= ktaStatusFilter === 'kedaluwarsa' ? 'selected' : '' %>>Kedaluwarsa</option>
+                                            <option value="belum_ada" <%= ktaStatusFilter === 'belum_ada' ? 'selected' : '' %>>Belum Ada KTA</option>
+                                        </select>
+                                    </div>
+                                <% } else if (access.lockedBidangId === null) { %>
+                                    <div class="col-md-2">
+                                        <label class="form-label small fw-bold mb-1">Bidang</label>
+                                        <select name="bidangId" class="form-select form-select-sm">
+                                            <option value="all" <%= bidangFilter === 'all' ? 'selected' : '' %>>Semua Bidang</option>
+                                            <% (semuaBidang || []).forEach(b => { %>
+                                                <option value="<%= b.id %>" <%= String(bidangFilter) === String(b.id) ? 'selected' : '' %>><%= b.nama_bidang %></option>
+                                            <% }) %>
+                                        </select>
+                                    </div>
+                                <% } %>
+                            <% } %>
                         <% } %>
-                        <% if (access && access.lockedBidangId === null) { %>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Bidang</label>
-                                <select name="bidangId" class="form-select form-select-sm">
-                                    <option value="all" <%= bidangFilter === 'all' ? 'selected' : '' %>>Semua Bidang</option>
-                                    <option value="none" <%= bidangFilter === 'none' ? 'selected' : '' %>>-- Non-Bidang / Umum --</option>
-                                    <% (semuaBidang || []).forEach(b => { %>
-                                        <option value="<%= b.id %>" <%= String(bidangFilter) === String(b.id) ? 'selected' : '' %>><%= b.nama_bidang %></option>
-                                    <% }) %>
-                                </select>
-                            </div>
-                        <% } %>
-                        <% if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Tingkat Struktur</label>
-                                <select name="tingkat" class="form-select form-select-sm">
-                                    <option value="all" <%= tingkatFilter === 'all' ? 'selected' : '' %>>Semua (DPD/PC/PAC)</option>
-                                    <option value="DPD" <%= tingkatFilter === 'DPD' ? 'selected' : '' %>>DPD Kabupaten</option>
-                                    <option value="PC_PAC" <%= tingkatFilter === 'PC_PAC' ? 'selected' : '' %>>Kesatuan PC & PAC</option>
-                                    <option value="PC" <%= tingkatFilter === 'PC' ? 'selected' : '' %>>PC (Kecamatan)</option>
-                                    <option value="PAC" <%= tingkatFilter === 'PAC' ? 'selected' : '' %>>PAC (Desa/Kel.)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Pilih PC (Kecamatan)</label>
-                                <select name="pc" class="form-select form-select-sm">
-                                    <option value="all" <%= pcFilter === 'all' ? 'selected' : '' %>>Semua PC</option>
-                                    <% (daftarPc || []).forEach(p => { %>
-                                        <option value="<%= p %>" <%= pcFilter === p ? 'selected' : '' %>>PC <%= p %></option>
-                                    <% }) %>
-                                </select>
-                            </div>
-                        <% } %>
-                        <% if (isSenkom) { %>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Status KTA</label>
-                                <select name="ktaStatus" class="form-select form-select-sm">
-                                    <option value="all" <%= ktaStatusFilter === 'all' ? 'selected' : '' %>>Semua Status KTA</option>
-                                    <option value="aktif" <%= ktaStatusFilter === 'aktif' ? 'selected' : '' %>>KTA Aktif</option>
-                                    <option value="segera_habis" <%= ktaStatusFilter === 'segera_habis' ? 'selected' : '' %>>Segera Habis (≤30 hr)</option>
-                                    <option value="kedaluwarsa" <%= ktaStatusFilter === 'kedaluwarsa' ? 'selected' : '' %>>Kedaluwarsa</option>
-                                    <option value="kosong" <%= ktaStatusFilter === 'kosong' ? 'selected' : '' %>>Belum Ada KTA</option>
-                                </select>
-                            </div>
-                        <% } %>
-                        <div class="<%= isSenkom ? 'col-md-1' : 'col-md-2' %> d-flex gap-1">
-                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold" title="Filter">
-                                <i class="fas fa-filter"></i><%= isSenkom ? '' : ' Filter' %>
+
+                        <div class="col-md-2 d-flex gap-1">
+                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold">
+                                <i class="fas fa-filter me-1"></i> Filter
                             </button>
-                            <a href="/lembaga-admin/anggota" class="btn btn-outline-secondary btn-sm" title="Reset">Reset</a>
+                            <a href="/lembaga-admin/anggota" class="btn btn-outline-secondary btn-sm">Reset</a>
                         </div>
                     </form>
                 </div>
@@ -921,9 +929,12 @@
                         <div class="alert alert-light border small mb-3">
                             <div class="fw-bold mb-1">Kolom Excel yang didukung:</div>
                             <% if (isSenkom) { %>
-                                <div><code>NO | NAMA | NO. KTA | TANGGAL MULAI KTA | TANGGAL BERAKHIR KTA | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | Callsign | Callsignnas | NO. TELP/HP | ALAMAT</code></div>
+                                <div><code>NO | NAMA | ID NFC | NO. KTA | TANGGAL MULAI KTA | TANGGAL BERAKHIR KTA | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | Callsign | Callsignnas | NO. TELP/HP | ALAMAT</code></div>
+                            <% } else if (access && access.isCentral && typeof isLdii !== 'undefined' && isLdii) { %>
+                                <div><code>NO | NAMA | TINGKAT (DPD/PC/PAC) | PC (KECAMATAN) | PAC (DESA) | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | NO. TELP/HP | ALAMAT</code></div>
+                                <div class="text-muted mt-1">Untuk kesatuan PC & PAC, urutkan baris PC (Ketua, Sekretaris) lalu diikuti baris PAC di bawahnya.</div>
                             <% } else { %>
-                                <div><code>NO | NAMA | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | NO. TELP/HP | ALAMAT</code></div>
+                                <div><code>NO | NAMA | ID NFC | DAERAH | NIK | TEMPAT LAHIR | TANGGAL LAHIR | GOL DARAH | JABATAN | BIDANG | NO. TELP/HP | ALAMAT</code></div>
                             <% } %>
                             <div class="mt-2">
                                 <a href="/lembaga-admin/anggota/template-excel" class="btn btn-sm btn-outline-primary">
@@ -1322,6 +1333,69 @@
                             </div>
                         </div>
 
+                            <!-- Struktural Tambahan PC (Opsional: Sek 1, Sek 2, Bendahara, Bidang) -->
+                            <div class="mt-3 pt-2 border-top border-primary-subtle">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" data-bs-toggle="collapse" data-bs-target="#collapseStrukturalTambahanPc">
+                                        <i class="fas fa-user-plus me-1"></i> Struktural Tambahan PC (Sek 1, Sek 2, Bendahara, Bidang)
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-success fw-semibold" id="btnTambahBidangPc">
+                                        <i class="fas fa-plus me-1"></i> Tambah Bidang PC
+                                    </button>
+                                </div>
+
+                                <div class="collapse" id="collapseStrukturalTambahanPc">
+                                    <input type="hidden" name="pc_sekretaris1_id" id="pcSekretaris1Id" value="">
+                                    <input type="hidden" name="pc_sekretaris2_id" id="pcSekretaris2Id" value="">
+                                    <input type="hidden" name="pc_bendahara_id" id="pcBendaharaId" value="">
+
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-md-4">
+                                            <div class="p-2 bg-white rounded border">
+                                                <div class="small fw-bold text-dark mb-1">Sekretaris 1 PC</div>
+                                                <div class="row g-1">
+                                                    <div class="col-7">
+                                                        <input type="text" name="pc_sekretaris1_nama" id="pcSekretaris1Nama" class="form-control form-control-sm" placeholder="Nama Sek 1">
+                                                    </div>
+                                                    <div class="col-5">
+                                                        <input type="text" name="pc_sekretaris1_hp" id="pcSekretaris1Hp" class="form-control form-control-sm" placeholder="No. HP">
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <div class="p-2 bg-white rounded border">
+                                                <div class="small fw-bold text-dark mb-1">Sekretaris 2 PC</div>
+                                                <div class="row g-1">
+                                                    <div class="col-7">
+                                                        <input type="text" name="pc_sekretaris2_nama" id="pcSekretaris2Nama" class="form-control form-control-sm" placeholder="Nama Sek 2">
+                                                    </div>
+                                                    <div class="col-5">
+                                                        <input type="text" name="pc_sekretaris2_hp" id="pcSekretaris2Hp" class="form-control form-control-sm" placeholder="No. HP">
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <div class="p-2 bg-white rounded border">
+                                                <div class="small fw-bold text-dark mb-1">Bendahara PC</div>
+                                                <div class="row g-1">
+                                                    <div class="col-7">
+                                                        <input type="text" name="pc_bendahara_nama" id="pcBendaharaNama" class="form-control form-control-sm" placeholder="Nama Bendahara">
+                                                    </div>
+                                                    <div class="col-5">
+                                                        <input type="text" name="pc_bendahara_hp" id="pcBendaharaHp" class="form-control form-control-sm" placeholder="No. HP">
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div id="containerBidangPc" class="d-flex flex-column gap-2"></div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Daftar Berurutan PAC di Bawah PC -->
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <h6 class="fw-bold text-dark mb-0"><i class="fas fa-list-ol text-success me-1"></i> Daftar PAC (Desa / Kelurahan) di Bawah PC Ini</h6>
@@ -1353,10 +1427,38 @@
                     });
                 }
 
+                function createPacBidangItemRow(bItem) {
+                    const b = bItem || {};
+                    const row = document.createElement('div');
+                    row.className = 'row g-1 align-items-center pac-bidang-item-row';
+                    row.innerHTML =
+                        '<input type="hidden" class="pac-bidang-id" value="' + (b.id || '') + '">' +
+                        '<div class="col-md-4">' +
+                            '<input type="text" class="form-control form-control-sm pac-bidang-nama" value="' + (b.nama_bidang_pac || '').replace(/"/g, '"') + '" placeholder="Nama Bidang PAC">' +
+                        '</div>' +
+                        '<div class="col-md-4">' +
+                            '<input type="text" class="form-control form-control-sm pac-bidang-pengurus" value="' + (b.nama_lengkap || '').replace(/"/g, '"') + '" placeholder="Nama Pengurus Bidang">' +
+                        '</div>' +
+                        '<div class="col-md-3">' +
+                            '<input type="text" class="form-control form-control-sm pac-bidang-hp" value="' + (b.no_hp || '').replace(/"/g, '"') + '" placeholder="No. HP">' +
+                        '</div>' +
+                        '<div class="col-md-1 text-end">' +
+                            '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-del-pac-bidang" title="Hapus Bidang PAC"><i class="fas fa-times"></i></button>' +
+                        '</div>';
+                    row.querySelector('.btn-del-pac-bidang').addEventListener('click', function() {
+                        row.remove();
+                    });
+                    return row;
+                }
+
                 function createPacCard(data) {
                     const d = data || {};
                     const ket = d.ketua || {};
                     const sek = d.sekretaris || {};
+                    const bend = d.bendahara || {};
+                    const bidangs = Array.isArray(d.bidangs) ? d.bidangs : [];
+                    const hasExtraPac = Boolean(bend.nama_lengkap || bidangs.length > 0);
+
                     const div = document.createElement('div');
                     div.className = 'card p-2 px-3 bg-light border pac-unit-card';
                     div.innerHTML =
@@ -1368,6 +1470,7 @@
                                 '</div>' +
                             '</div>' +
                             '<div class="col-md-7 text-end">' +
+                                '<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 btn-pac-extra-toggle" title="Bendahara & Bidang PAC"><i class="fas fa-user-plus me-1"></i>Bendahara & Bidang</button> ' +
                                 '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-pac-up" title="Geser Naik"><i class="fas fa-arrow-up"></i></button> ' +
                                 '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-pac-down" title="Geser Turun"><i class="fas fa-arrow-down"></i></button> ' +
                                 '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 btn-pac-remove" title="Hapus Baris PAC"><i class="fas fa-times"></i></button>' +
@@ -1375,6 +1478,8 @@
                         '</div>' +
                         '<input type="hidden" name="pac_ketua_id[]" value="' + (ket.id || '') + '">' +
                         '<input type="hidden" name="pac_sekretaris_id[]" value="' + (sek.id || '') + '">' +
+                        '<input type="hidden" name="pac_bendahara_id[]" value="' + (bend.id || '') + '">' +
+                        '<input type="hidden" name="pac_bidangs_json[]" class="pac-bidangs-json-input" value="[]">' +
                         '<div class="row g-2">' +
                             '<div class="col-md-6">' +
                                 '<div class="input-group input-group-sm">' +
@@ -1390,8 +1495,37 @@
                                     '<input type="text" name="pac_sekretaris_hp[]" class="form-control" style="max-width: 135px;" value="' + (sek.no_hp || '').replace(/"/g, '"') + '" placeholder="No. HP">' +
                                 '</div>' +
                             '</div>' +
+                        '</div>' +
+                        '<div class="mt-2 pt-2 border-top pac-extra-panel ' + (hasExtraPac ? '' : 'd-none') + '">' +
+                            '<div class="row g-2 align-items-center mb-2">' +
+                                '<div class="col-md-8">' +
+                                    '<div class="input-group input-group-sm">' +
+                                        '<span class="input-group-text">Bendahara</span>' +
+                                        '<input type="text" name="pac_bendahara_nama[]" class="form-control" value="' + (bend.nama_lengkap || '').replace(/"/g, '"') + '" placeholder="Nama Bendahara PAC">' +
+                                        '<input type="text" name="pac_bendahara_hp[]" class="form-control" style="max-width: 135px;" value="' + (bend.no_hp || '').replace(/"/g, '"') + '" placeholder="No. HP">' +
+                                    '</div>' +
+                                '</div>' +
+                                '<div class="col-md-4 text-end">' +
+                                    '<button type="button" class="btn btn-outline-success btn-sm py-0 px-2 btn-pac-add-bidang"><i class="fas fa-plus me-1"></i>Tambah Bidang PAC</button>' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="d-flex flex-column gap-1 pac-bidang-list"></div>' +
                         '</div>';
 
+                    const extraPanel = div.querySelector('.pac-extra-panel');
+                    const bidangListEl = div.querySelector('.pac-bidang-list');
+                    bidangs.forEach(bItem => bidangListEl.appendChild(createPacBidangItemRow(bItem)));
+
+                    div.querySelector('.btn-pac-extra-toggle').addEventListener('click', function() {
+                        extraPanel.classList.toggle('d-none');
+                        if (!extraPanel.classList.contains('d-none') && bidangListEl.children.length === 0 && !bend.nama_lengkap) {
+                            bidangListEl.appendChild(createPacBidangItemRow({}));
+                        }
+                    });
+                    div.querySelector('.btn-pac-add-bidang').addEventListener('click', function() {
+                        extraPanel.classList.remove('d-none');
+                        bidangListEl.appendChild(createPacBidangItemRow({}));
+                    });
                     div.querySelector('.btn-pac-up').addEventListener('click', function() {
                         if (div.previousElementSibling) {
                             containerPac.insertBefore(div, div.previousElementSibling);
@@ -1420,6 +1554,17 @@
                     document.getElementById('pcSekretarisId').value = '';
                     document.getElementById('pcSekretarisNama').value = '';
                     document.getElementById('pcSekretarisHp').value = '';
+                    if (document.getElementById('pcSekretaris1Id')) document.getElementById('pcSekretaris1Id').value = '';
+                    if (document.getElementById('pcSekretaris1Nama')) document.getElementById('pcSekretaris1Nama').value = '';
+                    if (document.getElementById('pcSekretaris1Hp')) document.getElementById('pcSekretaris1Hp').value = '';
+                    if (document.getElementById('pcSekretaris2Id')) document.getElementById('pcSekretaris2Id').value = '';
+                    if (document.getElementById('pcSekretaris2Nama')) document.getElementById('pcSekretaris2Nama').value = '';
+                    if (document.getElementById('pcSekretaris2Hp')) document.getElementById('pcSekretaris2Hp').value = '';
+                    if (document.getElementById('pcBendaharaId')) document.getElementById('pcBendaharaId').value = '';
+                    if (document.getElementById('pcBendaharaNama')) document.getElementById('pcBendaharaNama').value = '';
+                    if (document.getElementById('pcBendaharaHp')) document.getElementById('pcBendaharaHp').value = '';
+                    const containerBidangPc = document.getElementById('containerBidangPc');
+                    if (containerBidangPc) containerBidangPc.innerHTML = '';
                     if (containerPac) {
                         containerPac.innerHTML = '';
                         containerPac.appendChild(createPacCard({}));
@@ -1448,6 +1593,34 @@
                             document.getElementById('pcSekretarisNama').value = data.pc.sekretaris.nama_lengkap || '';
                             document.getElementById('pcSekretarisHp').value = data.pc.sekretaris.no_hp || '';
                         }
+                        let hasExtraPc = false;
+                        if (data.pc && data.pc.sekretaris1) {
+                            hasExtraPc = true;
+                            document.getElementById('pcSekretaris1Id').value = data.pc.sekretaris1.id || '';
+                            document.getElementById('pcSekretaris1Nama').value = data.pc.sekretaris1.nama_lengkap || '';
+                            document.getElementById('pcSekretaris1Hp').value = data.pc.sekretaris1.no_hp || '';
+                        }
+                        if (data.pc && data.pc.sekretaris2) {
+                            hasExtraPc = true;
+                            document.getElementById('pcSekretaris2Id').value = data.pc.sekretaris2.id || '';
+                            document.getElementById('pcSekretaris2Nama').value = data.pc.sekretaris2.nama_lengkap || '';
+                            document.getElementById('pcSekretaris2Hp').value = data.pc.sekretaris2.no_hp || '';
+                        }
+                        if (data.pc && data.pc.bendahara) {
+                            hasExtraPc = true;
+                            document.getElementById('pcBendaharaId').value = data.pc.bendahara.id || '';
+                            document.getElementById('pcBendaharaNama').value = data.pc.bendahara.nama_lengkap || '';
+                            document.getElementById('pcBendaharaHp').value = data.pc.bendahara.no_hp || '';
+                        }
+                        const containerBidangPc = document.getElementById('containerBidangPc');
+                        if (data.pc && Array.isArray(data.pc.bidangs) && data.pc.bidangs.length > 0 && containerBidangPc) {
+                            hasExtraPc = true;
+                            data.pc.bidangs.forEach(b => containerBidangPc.appendChild(createBidangPcRow(b)));
+                        }
+                        const collapsePcEl = document.getElementById('collapseStrukturalTambahanPc');
+                        if (hasExtraPc && collapsePcEl && window.bootstrap) {
+                            bootstrap.Collapse.getOrCreateInstance(collapsePcEl, { toggle: false }).show();
+                        }
                         if (Array.isArray(data.pacs) && data.pacs.length > 0 && containerPac) {
                             containerPac.innerHTML = '';
                             data.pacs.forEach(p => containerPac.appendChild(createPacCard(p)));
@@ -1456,6 +1629,65 @@
                     } catch (e) {
                         console.error('Gagal memuat detail PC/PAC:', e);
                     }
+                }
+
+
+                function createBidangPcRow(bData) {
+                    const b = bData || {};
+                    const row = document.createElement('div');
+                    row.className = 'row g-2 align-items-center bg-white p-2 rounded border';
+                    row.innerHTML =
+                        '<input type="hidden" name="pc_bidang_id[]" value="' + (b.id || '') + '">' +
+                        '<div class="col-md-4">' +
+                            '<input type="text" name="pc_bidang_nama[]" class="form-control form-control-sm" value="' + (b.nama_bidang_pc || '').replace(/"/g, '"') + '" placeholder="Nama Bidang PC (mis. Pendidikan)">' +
+                        '</div>' +
+                        '<div class="col-md-4">' +
+                            '<input type="text" name="pc_bidang_pengurus[]" class="form-control form-control-sm" value="' + (b.nama_lengkap || '').replace(/"/g, '"') + '" placeholder="Nama Pengurus Bidang">' +
+                        '</div>' +
+                        '<div class="col-md-3">' +
+                            '<input type="text" name="pc_bidang_hp[]" class="form-control form-control-sm" value="' + (b.no_hp || '').replace(/"/g, '"') + '" placeholder="No. HP">' +
+                        '</div>' +
+                        '<div class="col-md-1 text-end">' +
+                            '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 btn-del-bidang-pc" title="Hapus Bidang"><i class="fas fa-times"></i></button>' +
+                        '</div>';
+                    row.querySelector('.btn-del-bidang-pc').addEventListener('click', function() {
+                        row.remove();
+                    });
+                    return row;
+                }
+
+                const btnTambahBidangPc = document.getElementById('btnTambahBidangPc');
+                if (btnTambahBidangPc) {
+                    btnTambahBidangPc.addEventListener('click', function() {
+                        const collapsePcEl = document.getElementById('collapseStrukturalTambahanPc');
+                        if (collapsePcEl && window.bootstrap) {
+                            bootstrap.Collapse.getOrCreateInstance(collapsePcEl, { toggle: false }).show();
+                        }
+                        const cBidang = document.getElementById('containerBidangPc');
+                        if (cBidang) cBidang.appendChild(createBidangPcRow({}));
+                    });
+                }
+
+
+                const formPcPacEl = modalPcPacEl ? modalPcPacEl.querySelector('form') : null;
+                if (formPcPacEl) {
+                    formPcPacEl.addEventListener('submit', function() {
+                        if (!containerPac) return;
+                        Array.from(containerPac.querySelectorAll('.pac-unit-card')).forEach(card => {
+                            const hiddenJson = card.querySelector('.pac-bidangs-json-input');
+                            if (!hiddenJson) return;
+                            const rowsData = [];
+                            Array.from(card.querySelectorAll('.pac-bidang-item-row')).forEach(bRow => {
+                                rowsData.push({
+                                    id: bRow.querySelector('.pac-bidang-id') ? bRow.querySelector('.pac-bidang-id').value : '',
+                                    nama_bidang: bRow.querySelector('.pac-bidang-nama') ? bRow.querySelector('.pac-bidang-nama').value : '',
+                                    nama_pengurus: bRow.querySelector('.pac-bidang-pengurus') ? bRow.querySelector('.pac-bidang-pengurus').value : '',
+                                    no_hp: bRow.querySelector('.pac-bidang-hp') ? bRow.querySelector('.pac-bidang-hp').value : ''
+                                });
+                            });
+                            hiddenJson.value = JSON.stringify(rowsData);
+                        });
+                    });
                 }
 
                 const btnTambahPac = document.getElementById('btnTambahBarisPac');

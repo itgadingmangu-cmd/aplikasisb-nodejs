@@ -218,44 +218,39 @@
                 <!-- Panel Filter Data Anggota -->
                 <div class="card card-panel p-3 bg-white mb-3 no-print">
                     <form method="GET" action="/lembaga-admin/anggota/cetak-daftar-hadir" class="row g-2 align-items-end">
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold mb-1">Tarik dari Sesi Kegiatan (Opsional)</label>
-                            <select name="kegiatanId" class="form-select form-select-sm" onchange="this.form.submit()">
-                                <option value="">-- Blanko Umum / Tanpa Sesi --</option>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Sesi Kegiatan</label>
+                            <select name="kegiatanId" class="form-select form-select-sm">
+                                <option value="">-- Blanko Umum --</option>
                                 <% (daftarKegiatan || []).forEach(k => { %>
-                                    <option value="<%= k.id %>" <%= kegiatanTerpilih && Number(kegiatanTerpilih.id) === Number(k.id) ? 'selected' : '' %>>
-                                        [<%= k.tanggal %>] <%= k.nama_kegiatan %>
-                                    </option>
+                                    <option value="<%= k.id %>" <%= String(selectedKegiatanId || '') === String(k.id) ? 'selected' : '' %>><%= k.nama_kegiatan %></option>
                                 <% }) %>
                             </select>
                         </div>
 
-                        <% if (access && access.isCentral) { %>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Kelompok / Unsur</label>
+                            <select name="kelompok" class="form-select form-select-sm">
+                                <option value="all" <%= kelompokFilter === 'all' ? 'selected' : '' %>>Semua Anggota</option>
+                                <% if (typeof isLdii !== 'undefined' && isLdii) { %>
+                                    <option value="PC_PAC" <%= kelompokFilter === 'PC_PAC' ? 'selected' : '' %>>Kesatuan PC & PAC</option>
+                                <% } %>
+                                <% (typeof unsurOptions !== "undefined" && Array.isArray(unsurOptions) ? unsurOptions : ["Pengurus Harian", "Pengurus Pleno", "Pembina", "Ketua", "Sekretaris", "Bendahara", "Bidang", "Anggota"]).forEach(u => { %>
+                                    <option value="<%= u %>" <%= kelompokFilter === u ? 'selected' : '' %>><%= u %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+
+                        <% if (typeof isLdii !== 'undefined' && isLdii) { %>
                             <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Kelompok / Unsur</label>
-                                <select name="kelompok" class="form-select form-select-sm">
-                                    <option value="all" <%= kelompokFilter === 'all' ? 'selected' : '' %>>Semua Anggota & Pengurus</option>
-                                    <% if (typeof isLdii !== 'undefined' && isLdii) { %>
-                                        <option value="PC_PAC" <%= kelompokFilter === 'PC_PAC' ? 'selected' : '' %>>Kesatuan PC & PAC</option>
-                                    <% } %>
-                                    <option value="Pengurus Harian" <%= kelompokFilter === 'Pengurus Harian' ? 'selected' : '' %>>Pengurus Harian (KWSB)</option>
-                                    <option value="Pengurus Pleno" <%= kelompokFilter === 'Pengurus Pleno' ? 'selected' : '' %>>Pengurus Pleno</option>
-                                    <option value="Pembina" <%= kelompokFilter === 'Pembina' ? 'selected' : '' %>>Dewan Pembina</option>
-                                    <option value="Bidang" <%= kelompokFilter === 'Bidang' ? 'selected' : '' %>>Pengurus Bidang</option>
-                                    <option value="Anggota" <%= kelompokFilter === 'Anggota' ? 'selected' : '' %>>Anggota</option>
+                                <label class="form-label small fw-bold mb-1">PC (Kecamatan)</label>
+                                <select name="pc" class="form-select form-select-sm">
+                                    <option value="all" <%= pcFilter === 'all' ? 'selected' : '' %>>Semua PC</option>
+                                    <% (daftarPc || []).forEach(p => { %>
+                                        <option value="<%= p %>" <%= pcFilter === p ? 'selected' : '' %>>PC <%= p %></option>
+                                    <% }) %>
                                 </select>
                             </div>
-                            <% if (typeof isLdii !== 'undefined' && isLdii) { %>
-                                <div class="col-md-2">
-                                    <label class="form-label small fw-bold mb-1">Pilih PC (Kecamatan)</label>
-                                    <select name="pc" class="form-select form-select-sm fw-semibold border-primary" onchange="this.form.submit()">
-                                        <option value="all" <%= pcFilter === 'all' ? 'selected' : '' %>>-- Semua PC --</option>
-                                        <% (daftarPc || []).forEach(p => { %>
-                                            <option value="<%= p %>" <%= pcFilter === p ? 'selected' : '' %>>PC <%= p %></option>
-                                        <% }) %>
-                                    </select>
-                                </div>
-                            <% } %>
                         <% } %>
 
                         <div class="col-md-2">
@@ -268,28 +263,16 @@
                             </select>
                         </div>
 
-                        <% if (access && access.lockedBidangId === null) { %>
-                            <div class="col-md-2">
-                                <label class="form-label small fw-bold mb-1">Bidang</label>
-                                <select name="bidangId" class="form-select form-select-sm">
-                                    <option value="all" <%= bidangFilter === 'all' ? 'selected' : '' %>>Semua Bidang</option>
-                                    <% (semuaBidang || []).forEach(b => { %>
-                                        <option value="<%= b.id %>" <%= String(bidangFilter) === String(b.id) ? 'selected' : '' %>><%= b.nama_bidang %></option>
-                                    <% }) %>
-                                </select>
-                            </div>
-                        <% } %>
-
-                        <div class="col-md-2">
+                        <div class="<%= (typeof isLdii !== 'undefined' && isLdii) ? 'col-md-2' : 'col-md-4' %>">
                             <label class="form-label small fw-bold mb-1">Cari Nama / Jabatan</label>
-                            <input type="text" name="q" class="form-control form-control-sm" value="<%= qFilter || '' %>" placeholder="Ketik nama...">
+                            <input type="text" name="q" class="form-control form-control-sm" value="<%= qFilter || '' %>" placeholder="Ketik nama, jabatan, PC...">
                         </div>
 
-                        <div class="col-md-1 d-flex gap-1">
-                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold" title="Tampilkan">
-                                <i class="fas fa-filter"></i>
+                        <div class="col-md-2 d-flex gap-1">
+                            <button type="submit" class="btn btn-dark btn-sm flex-grow-1 fw-semibold">
+                                <i class="fas fa-filter me-1"></i> Filter
                             </button>
-                            <a href="/lembaga-admin/anggota/cetak-daftar-hadir" class="btn btn-outline-secondary btn-sm" title="Reset">Reset</a>
+                            <a href="/lembaga-admin/anggota/cetak-daftar-hadir" class="btn btn-outline-secondary btn-sm">Reset</a>
                         </div>
                     </form>
                 </div>

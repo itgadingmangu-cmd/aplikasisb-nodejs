@@ -4474,10 +4474,14 @@ function urutkanAnggotaDenganPcPac(rows, isLdii) {
     const j = String(item.jabatan || item.unsur || '').toLowerCase();
     if (j.includes('wakil ketua')) return 2;
     if (j.includes('ketua')) return 1;
-    if (j.includes('wakil sekretaris')) return 4;
+    if (j.includes('sekretaris 1') || j.includes('sek 1')) return 4;
+    if (j.includes('sekretaris 2') || j.includes('sek 2')) return 5;
+    if (j.includes('wakil sekretaris')) return 6;
     if (j.includes('sekretaris')) return 3;
-    if (j.includes('bendahara')) return 5;
-    return 6;
+    if (j.includes('wakil bendahara')) return 8;
+    if (j.includes('bendahara')) return 7;
+    if (j.includes('bidang')) return 9;
+    return 10;
   };
 
   return [...rows].sort((a, b) => {
@@ -4851,7 +4855,11 @@ router.get('/anggota', isLoggedIn, async (req, res) => {
       filteredWhere.korda = daerahFilter;
     }
     if (unsurFilter && unsurFilter !== 'all') {
-      filteredWhere.unsur = unsurFilter;
+      if (isLdii && unsurFilter === 'PC_PAC') {
+        filteredWhere.tingkat_struktur = { [Op.in]: ['PC', 'PAC'] };
+      } else {
+        filteredWhere.unsur = unsurFilter;
+      }
     }
     if (isLdii && tingkatFilter && tingkatFilter !== 'all') {
       if (tingkatFilter === 'PC_PAC') {
@@ -5344,6 +5352,7 @@ router.get('/anggota/template-excel', isLoggedIn, async (req, res) => {
     }
     const lembaga = await Lembaga.findByPk(lembagaId, { attributes: ['nama_organisasi'] });
     const isSenkom = isSenkomLembaga(lembaga);
+    const isLdii = isLdiiLembaga(lembaga);
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Template Anggota');
@@ -5354,11 +5363,17 @@ router.get('/anggota/template-excel', isLoggedIn, async (req, res) => {
           'DAERAH', 'NIK', 'TEMPAT LAHIR', 'TANGGAL LAHIR', 'GOL DARAH',
           'JABATAN', 'BIDANG', 'Callsign', 'Callsignnas', 'NO. TELP/HP', 'ALAMAT'
         ]
-      : [
-          'NO', 'NAMA', 'ID NFC', 'DAERAH', 'NIK',
-          'TEMPAT LAHIR', 'TANGGAL LAHIR', 'GOL DARAH',
-          'JABATAN', 'BIDANG', 'NO. TELP/HP', 'ALAMAT'
-        ];
+      : (isLdii
+          ? [
+              'NO', 'NAMA', 'TINGKAT', 'PC (KECAMATAN)', 'PAC (DESA)', 'DAERAH', 'NIK',
+              'TEMPAT LAHIR', 'TANGGAL LAHIR', 'GOL DARAH',
+              'JABATAN', 'BIDANG', 'NO. TELP/HP', 'ALAMAT'
+            ]
+          : [
+              'NO', 'NAMA', 'ID NFC', 'DAERAH', 'NIK',
+              'TEMPAT LAHIR', 'TANGGAL LAHIR', 'GOL DARAH',
+              'JABATAN', 'BIDANG', 'NO. TELP/HP', 'ALAMAT'
+            ]);
 
     const headerRow = ws.addRow(headers);
     headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -5376,6 +5391,27 @@ router.get('/anggota/template-excel', isLoggedIn, async (req, res) => {
         { width: 9 }, { width: 32 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 20 },
         { width: 14 }, { width: 20 }, { width: 16 }, { width: 15 }, { width: 11 },
         { width: 38 }, { width: 28 }, { width: 12 }, { width: 14 }, { width: 17 }, { width: 42 }
+      ];
+    } else if (isLdii) {
+      ws.addRow([
+        '001', 'Drs. Contoh Pengurus DPD', 'DPD', '', '', 'KOTA', '3517010101800001',
+        'Jombang', '20/10/1977', 'O', 'Ketua', '', '081252414414', 'Jombang'
+      ]);
+      ws.addRow([
+        '002', 'Contoh Ketua PC Perak', 'PC', 'PERAK', '', 'BARAT', '',
+        '', '', '', 'Ketua PC PERAK', '', '085700000001', 'Kec. Perak'
+      ]);
+      ws.addRow([
+        '003', 'Contoh Sekretaris PC Perak', 'PC', 'PERAK', '', 'BARAT', '',
+        '', '', '', 'Sekretaris PC PERAK', '', '085700000002', 'Kec. Perak'
+      ]);
+      ws.addRow([
+        '004', 'Contoh Ketua PAC Glagahan', 'PAC', 'PERAK', 'GLAGAHAN', 'BARAT', '',
+        '', '', '', 'Ketua PAC GLAGAHAN', '', '085700000003', 'Ds. Glagahan Kec. Perak'
+      ]);
+      ws.columns = [
+        { width: 8 }, { width: 30 }, { width: 12 }, { width: 18 }, { width: 18 }, { width: 14 }, { width: 20 },
+        { width: 16 }, { width: 15 }, { width: 11 }, { width: 28 }, { width: 24 }, { width: 17 }, { width: 36 }
       ];
     } else {
       ws.addRow([
@@ -5841,9 +5877,9 @@ function bangunFilterPesertaKegiatan(lembagaId, access, kegiatan) {
     const tUnsur = String(kegiatan.target_unsur || 'Semua').trim();
     if (tUnsur && tUnsur !== 'Semua') {
       if (tUnsur === 'Pimpinan') {
-        wherePeserta.unsur = { [Op.in]: ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara'] };
+        wherePeserta.unsur = { [Op.in]: ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Wakil Sekretaris', 'Wakil Bendahara'] };
       } else if (tUnsur === 'Pengurus Inti & Bidang') {
-        wherePeserta.unsur = { [Op.in]: ['Pembina', 'Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Bidang'] };
+        wherePeserta.unsur = { [Op.in]: ['Pembina', 'Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Wakil Sekretaris', 'Wakil Bendahara', 'Bidang'] };
       } else {
         wherePeserta.unsur = tUnsur;
       }
@@ -5885,7 +5921,30 @@ router.get('/anggota/pc-pac/detail', isLoggedIn, async (req, res) => {
     const pacRows = sorted.filter(r => String(r.tingkat_struktur).toUpperCase() === 'PAC');
 
     const pcKetua = pcRows.find(r => String(r.jabatan || r.unsur).toLowerCase().includes('ketua') && !String(r.jabatan || '').toLowerCase().includes('wakil')) || pcRows[0] || null;
-    const pcSekretaris = pcRows.find(r => String(r.jabatan || r.unsur).toLowerCase().includes('sekretaris')) || pcRows[1] || null;
+    const pcSekretaris = pcRows.find(r => {
+      const s = String(r.jabatan || r.unsur).toLowerCase();
+      return s.includes('sekretaris') && !s.includes('1') && !s.includes('2') && !s.includes('wakil');
+    }) || null;
+    const pcSekretaris1 = pcRows.find(r => {
+      const s = String(r.jabatan || r.unsur).toLowerCase();
+      return s.includes('sekretaris 1') || s.includes('sek 1');
+    }) || null;
+    const pcSekretaris2 = pcRows.find(r => {
+      const s = String(r.jabatan || r.unsur).toLowerCase();
+      return s.includes('sekretaris 2') || s.includes('sek 2');
+    }) || null;
+    const pcBendahara = pcRows.find(r => {
+      const s = String(r.jabatan || r.unsur).toLowerCase();
+      return s.includes('bendahara') && !s.includes('wakil');
+    }) || null;
+    const pcBidangs = pcRows.filter(r => String(r.jabatan || r.unsur).toLowerCase().includes('bidang')).map(r => {
+      const rawJab = String(r.jabatan || '');
+      const matchBidang = rawJab.match(/^Bidangs+(.+?)s+PCs+/i);
+      return {
+        ...r,
+        nama_bidang_pc: matchBidang ? matchBidang[1].trim() : rawJab
+      };
+    });
 
     const pacGroupedMap = new Map();
     pacRows.forEach(r => {
@@ -5895,13 +5954,26 @@ router.get('/anggota/pc-pac/detail', isLoggedIn, async (req, res) => {
           nama_pac: pacKey,
           urutan_pac: Number(r.urutan_pac || 0),
           ketua: null,
-          sekretaris: null
+          sekretaris: null,
+          bendahara: null,
+          bidangs: []
         });
       }
       const grp = pacGroupedMap.get(pacKey);
       const jabLow = String(r.jabatan || r.unsur || '').toLowerCase();
-      if (jabLow.includes('sekretaris')) {
-        grp.sekretaris = r;
+      if (jabLow.includes('bidang')) {
+        const rawJab = String(r.jabatan || '');
+        const matchBidang = rawJab.match(/^Bidang\s+(.+?)\s+PAC\s+/i);
+        grp.bidangs.push({
+          ...r,
+          nama_bidang_pac: matchBidang ? matchBidang[1].trim() : rawJab
+        });
+      } else if (jabLow.includes('bendahara')) {
+        if (!grp.bendahara) grp.bendahara = r;
+      } else if (jabLow.includes('sekretaris')) {
+        if (!grp.sekretaris) grp.sekretaris = r;
+      } else if (jabLow.includes('ketua')) {
+        if (!grp.ketua) grp.ketua = r;
       } else if (!grp.ketua) {
         grp.ketua = r;
       } else if (!grp.sekretaris) {
@@ -5918,7 +5990,11 @@ router.get('/anggota/pc-pac/detail', isLoggedIn, async (req, res) => {
       daerah: daerahPc,
       pc: {
         ketua: pcKetua,
-        sekretaris: pcSekretaris
+        sekretaris: pcSekretaris,
+        sekretaris1: pcSekretaris1,
+        sekretaris2: pcSekretaris2,
+        bendahara: pcBendahara,
+        bidangs: pcBidangs
       },
       pacs
     });
@@ -6036,6 +6112,86 @@ router.post('/anggota/pc-pac/simpan', isLoggedIn, async (req, res) => {
       urutanPac: 0
     });
 
+    totalSaved += await upsertPengurusWilayah({
+      existingId: req.body.pc_sekretaris1_id,
+      unsur: 'Sekretaris',
+      jabatan: `Sekretaris 1 PC ${namaPc}`,
+      nama: req.body.pc_sekretaris1_nama,
+      noHp: req.body.pc_sekretaris1_hp,
+      nik: null,
+      tingkat: 'PC',
+      namaPac: null,
+      urutanPac: 0
+    });
+
+    totalSaved += await upsertPengurusWilayah({
+      existingId: req.body.pc_sekretaris2_id,
+      unsur: 'Sekretaris',
+      jabatan: `Sekretaris 2 PC ${namaPc}`,
+      nama: req.body.pc_sekretaris2_nama,
+      noHp: req.body.pc_sekretaris2_hp,
+      nik: null,
+      tingkat: 'PC',
+      namaPac: null,
+      urutanPac: 0
+    });
+
+    totalSaved += await upsertPengurusWilayah({
+      existingId: req.body.pc_bendahara_id,
+      unsur: 'Bendahara',
+      jabatan: `Bendahara PC ${namaPc}`,
+      nama: req.body.pc_bendahara_nama,
+      noHp: req.body.pc_bendahara_hp,
+      nik: null,
+      tingkat: 'PC',
+      namaPac: null,
+      urutanPac: 0
+    });
+
+    const pcBidangIdList = Array.isArray(req.body.pc_bidang_id) ? req.body.pc_bidang_id : (req.body.pc_bidang_id ? [req.body.pc_bidang_id] : []);
+    const pcBidangNamaList = Array.isArray(req.body.pc_bidang_nama) ? req.body.pc_bidang_nama : (req.body.pc_bidang_nama ? [req.body.pc_bidang_nama] : []);
+    const pcBidangPengurusList = Array.isArray(req.body.pc_bidang_pengurus) ? req.body.pc_bidang_pengurus : (req.body.pc_bidang_pengurus ? [req.body.pc_bidang_pengurus] : []);
+    const pcBidangHpList = Array.isArray(req.body.pc_bidang_hp) ? req.body.pc_bidang_hp : (req.body.pc_bidang_hp ? [req.body.pc_bidang_hp] : []);
+
+    for (let b = 0; b < pcBidangPengurusList.length; b++) {
+      const namaBidangPc = String(pcBidangNamaList[b] || '').trim();
+      const namaPengurusBidang = String(pcBidangPengurusList[b] || '').trim();
+      const bidExistingId = parsePositiveInt(pcBidangIdList[b]);
+
+      if (!namaPengurusBidang) {
+        if (bidExistingId) {
+          await Anggota.destroy({ where: { id: bidExistingId, lembagaId } });
+        }
+        continue;
+      }
+
+      const labelBidang = namaBidangPc || 'Umum';
+      const payloadBidangPc = {
+        lembagaId,
+        bidangId: targetBidangId,
+        unsur: 'Bidang',
+        tingkat_struktur: 'PC',
+        nama_pc: namaPc,
+        nama_pac: null,
+        urutan_pac: 0,
+        nama_lengkap: namaPengurusBidang,
+        korda: daerahVal,
+        jabatan: `Bidang ${labelBidang} PC ${namaPc}`,
+        no_hp: String(pcBidangHpList[b] || '').trim() || null
+      };
+
+      if (bidExistingId) {
+        const foundB = await Anggota.findOne({ where: { id: bidExistingId, lembagaId } });
+        if (foundB) {
+          await foundB.update(payloadBidangPc);
+          totalSaved += 1;
+          continue;
+        }
+      }
+      await Anggota.create(payloadBidangPc);
+      totalSaved += 1;
+    }
+
     // 2. Simpan Berurutan Seluruh PAC di Bawah PC Tersebut (1. Ketua & 2. Sekretaris per PAC)
     const pacNamaList = Array.isArray(req.body.pac_nama) ? req.body.pac_nama : (req.body.pac_nama ? [req.body.pac_nama] : []);
     const pacKetuaIdList = Array.isArray(req.body.pac_ketua_id) ? req.body.pac_ketua_id : [req.body.pac_ketua_id];
@@ -6074,6 +6230,73 @@ router.post('/anggota/pc-pac/simpan', isLoggedIn, async (req, res) => {
         namaPac: pacNama,
         urutanPac: urutanCounter
       });
+
+      const pacBendIdVal = Array.isArray(req.body.pac_bendahara_id) ? req.body.pac_bendahara_id[i] : req.body.pac_bendahara_id;
+      const pacBendNamaVal = Array.isArray(req.body.pac_bendahara_nama) ? req.body.pac_bendahara_nama[i] : req.body.pac_bendahara_nama;
+      const pacBendHpVal = Array.isArray(req.body.pac_bendahara_hp) ? req.body.pac_bendahara_hp[i] : req.body.pac_bendahara_hp;
+
+      totalSaved += await upsertPengurusWilayah({
+        existingId: pacBendIdVal,
+        unsur: 'Bendahara',
+        jabatan: `Bendahara PAC ${pacNama}`,
+        nama: pacBendNamaVal,
+        noHp: pacBendHpVal,
+        nik: null,
+        tingkat: 'PAC',
+        namaPac: pacNama,
+        urutanPac: urutanCounter
+      });
+
+      const rawBidangJsonList = Array.isArray(req.body.pac_bidangs_json) ? req.body.pac_bidangs_json : (req.body.pac_bidangs_json ? [req.body.pac_bidangs_json] : []);
+      let parsedBidangsPac = [];
+      try {
+        const rawJsonStr = rawBidangJsonList[i] || '[]';
+        const arr = JSON.parse(rawJsonStr);
+        if (Array.isArray(arr)) parsedBidangsPac = arr;
+      } catch (_e) {
+        parsedBidangsPac = [];
+      }
+
+      for (let pb = 0; pb < parsedBidangsPac.length; pb++) {
+        const bItem = parsedBidangsPac[pb] || {};
+        const namaBidangPac = String(bItem.nama_bidang || '').trim();
+        const namaPengurusPac = String(bItem.nama_pengurus || '').trim();
+        const hpPengurusPac = String(bItem.no_hp || '').trim() || null;
+        const pbExistingId = parsePositiveInt(bItem.id);
+
+        if (!namaPengurusPac) {
+          if (pbExistingId) {
+            await Anggota.destroy({ where: { id: pbExistingId, lembagaId } });
+          }
+          continue;
+        }
+
+        const labelBidangPac = namaBidangPac || 'Umum';
+        const payloadBidangPac = {
+          lembagaId,
+          bidangId: targetBidangId,
+          unsur: 'Bidang',
+          tingkat_struktur: 'PAC',
+          nama_pc: namaPc,
+          nama_pac: pacNama,
+          urutan_pac: urutanCounter,
+          nama_lengkap: namaPengurusPac,
+          korda: daerahVal,
+          jabatan: `Bidang ${labelBidangPac} PAC ${pacNama}`,
+          no_hp: hpPengurusPac
+        };
+
+        if (pbExistingId) {
+          const foundPb = await Anggota.findOne({ where: { id: pbExistingId, lembagaId } });
+          if (foundPb) {
+            await foundPb.update(payloadBidangPac);
+            totalSaved += 1;
+            continue;
+          }
+        }
+        await Anggota.create(payloadBidangPac);
+        totalSaved += 1;
+      }
     }
 
     req.session.success_msg = `Kesatuan PC ${namaPc} beserta ${urutanCounter} PAC di bawahnya (${totalSaved} pengurus) berhasil disimpan secara berurutan.`;

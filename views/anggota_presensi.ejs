@@ -287,7 +287,7 @@
                                     <% } else { %>
                                         <% daftarPeserta.forEach((p, idx) => { %>
                                             <% const pillKey = p.statusKehadiran === 'Belum Absen' ? 'Belum' : p.statusKehadiran; %>
-                                            <tr class="baris-peserta" data-search="<%= (p.nama_lengkap + ' ' + (p.korda || '') + ' ' + (p.jabatan || '')).toLowerCase() %>" id="row-peserta-<%= p.id %>">
+                                            <tr class="baris-peserta" data-search="<%= ([p.nama_lengkap, p.korda, p.jabatan, p.no_kta, p.callsign, p.callsignnas, p.nama_pc, p.nama_pac, p.tingkat_struktur].filter(Boolean).join(' ')).toLowerCase() %>" id="row-peserta-<%= p.id %>">
                                                 <td class="text-center">
                                                     <input type="checkbox" class="form-check-input check-peserta-item" name="checked_ids" value="<%= p.id %>">
                                                 </td>
@@ -295,6 +295,19 @@
                                                 <td>
                                                     <div class="fw-bold text-dark"><%= p.nama_lengkap %></div>
                                                     <div class="small text-muted font-monospace"><%= p.kodeQr %></div>
+                                                    <% if (p.nama_pc || p.nama_pac) { %>
+                                                        <div class="small text-primary fw-semibold mt-1">
+                                                            <%= p.tingkat_struktur || '' %>
+                                                            <%= p.nama_pc ? ('PC ' + p.nama_pc) : '' %>
+                                                            <%= p.nama_pac ? (' / PAC ' + p.nama_pac) : '' %>
+                                                        </div>
+                                                    <% } else if (p.no_kta || p.callsign) { %>
+                                                        <div class="small text-muted mt-1">
+                                                            <%= p.no_kta ? ('KTA: ' + p.no_kta) : '' %>
+                                                            <%= (p.no_kta && p.callsign) ? ' • ' : '' %>
+                                                            <%= p.callsign ? ('CS: ' + p.callsign) : '' %>
+                                                        </div>
+                                                    <% } %>
                                                 </td>
                                                 <td><span class="badge bg-secondary"><%= p.korda || '-' %></span></td>
                                                 <td>
