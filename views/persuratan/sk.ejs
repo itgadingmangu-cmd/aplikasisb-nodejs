@@ -1,0 +1,274 @@
+<%- include('_header', {
+    pageTitle: 'Surat Keputusan (SK)',
+    activeSubmenu: 'sk',
+    modalTargetId: 'modalBuatSk',
+    modalButtonLabel: 'Buat SK Baru'
+}) %>
+
+<!-- Filter Ringkas -->
+<div class="card p-3 mb-3 bg-white">
+    <form method="GET" action="/lembaga-admin/persuratan/sk" class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Jenis SK</label>
+            <select name="sub_jenis" class="form-select form-select-sm">
+                <option value="ALL" <%= filters.sub_jenis === 'ALL' ? 'selected' : '' %>>Semua Jenis SK</option>
+                <option value="SK_UTAMA" <%= filters.sub_jenis === 'SK_UTAMA' ? 'selected' : '' %>>SK Utama (5 Tahun)</option>
+                <option value="SK_BIDANG" <%= filters.sub_jenis === 'SK_BIDANG' ? 'selected' : '' %>>SK Bidang / Unit</option>
+                <option value="SK_PC" <%= filters.sub_jenis === 'SK_PC' ? 'selected' : '' %>>SK PC</option>
+                <option value="SK_PAC" <%= filters.sub_jenis === 'SK_PAC' ? 'selected' : '' %>>SK PAC</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold mb-1">Masa Bakti</label>
+            <input type="text" name="periode" class="form-control form-control-sm" value="<%= filters.periode || '' %>" placeholder="Contoh: 2025 - 2030">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Cari Nomor / Unit / Wilayah</label>
+            <input type="text" name="q" class="form-control form-control-sm" value="<%= filters.q || '' %>" placeholder="Nomor SK, LINES, Wanita, Ploso...">
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-dark btn-sm w-100">Filter</button>
+            <a href="/lembaga-admin/persuratan/sk" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Daftar SK Ringkas -->
+<div class="card bg-white overflow-hidden mb-4">
+    <div class="table-responsive">
+        <table class="table table-hover table-clean mb-0">
+            <thead>
+                <tr>
+                    <th style="width: 45px;">No</th>
+                    <th>Nomor & Tanggal</th>
+                    <th>Jenis / Unit</th>
+                    <th>Masa Bakti</th>
+                    <th>Pengurus</th>
+                    <th>Status</th>
+                    <th class="text-end">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (!daftarSk || daftarSk.length === 0) { %>
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">Belum ada data Surat Keputusan (SK).</td>
+                    </tr>
+                <% } else { %>
+                    <% daftarSk.forEach((sk, idx) => { %>
+                        <tr>
+                            <td><%= idx + 1 %></td>
+                            <td>
+                                <div class="fw-semibold text-dark"><%= sk.nomor_surat %></div>
+                                <small class="text-muted"><%= sk.tanggal_surat || '-' %></small>
+                            </td>
+                            <td>
+                                <span class="badge bg-light text-dark border"><%= sk.sub_jenis || 'SK' %></span>
+                                <div class="fw-semibold mt-1"><%= sk.nama_unit || (sk.Bidang && sk.Bidang.nama_bidang) || '-' %></div>
+                            </td>
+                            <td><span class="small"><%= sk.masa_bakti || '-' %></span></td>
+                            <td><span class="badge bg-secondary-subtle text-dark"><%= (sk.Pesertas && sk.Pesertas.length) || 0 %> orang</span></td>
+                            <td>
+                                <span class="badge <%= sk.status === 'Batal' ? 'bg-danger' : 'bg-success' %>"><%= sk.status %></span>
+                            </td>
+                            <td class="text-end">
+                                <a href="/lembaga-admin/persuratan/cetak/<%= sk.id %>" target="_blank" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-print me-1"></i> Cetak
+                                </a>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pemetaan Koorbid (Tugas Tambahan Penghar Membawahi Beberapa Bidang) -->
+<% if (central) { %>
+    <div class="card p-3 bg-white">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+                <h6 class="fw-bold mb-0">Koordinator Bidang (Koorbid)</h6>
+                <small class="text-muted">Penugasan Pengurus Harian membawahi satu atau beberapa bidang tanpa menggandakan data anggota.</small>
+            </div>
+        </div>
+
+        <form action="/lembaga-admin/persuratan/sk/koorbid/tambah" method="POST" class="row g-2 align-items-end mb-3">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Pengurus Harian (Koorbid)</label>
+                <select name="anggotaId" class="form-select form-select-sm" required>
+                    <option value="">-- Pilih Pengurus --</option>
+                    <% (angs || []).forEach(a => { %>
+                        <option value="<%= a.id %>"><%= a.nama_lengkap %> <%= a.jabatan ? '(' + a.jabatan + ')' : '' %></option>
+                    <% }) %>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Bidang yang Dibawahi</label>
+                <select name="bidangId" class="form-select form-select-sm" required>
+                    <option value="">-- Pilih Bidang --</option>
+                    <% (bidangs || []).forEach(b => { %>
+                        <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                    <% }) %>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periode</label>
+                <input type="text" name="periode" class="form-control form-control-sm" value="2025 - 2030">
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-success btn-sm w-100">
+                    <i class="fas fa-link me-1"></i> Tetapkan
+                </button>
+            </div>
+        </form>
+
+        <div class="table-responsive">
+            <table class="table table-sm table-clean mb-0">
+                <thead>
+                    <tr>
+                        <th>Koorbid</th>
+                        <th>Bidang Dibawahi</th>
+                        <th>Periode</th>
+                        <th class="text-end">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (!koorbids || koorbids.length === 0) { %>
+                        <tr><td colspan="4" class="text-muted small py-2">Belum ada pemetaan Koorbid.</td></tr>
+                    <% } else { %>
+                        <% koorbids.forEach(kb => { %>
+                            <tr>
+                                <td class="fw-semibold"><%= kb.anggotaNama %></td>
+                                <td><%= kb.bidangNama %></td>
+                                <td><%= kb.periode || '-' %></td>
+                                <td class="text-end">
+                                    <form action="/lembaga-admin/persuratan/sk/koorbid/hapus/<%= kb.id %>" method="POST" class="d-inline" onsubmit="return confirm('Hapus penugasan Koorbid ini?');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">×</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <% }) %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+<% } %>
+
+<!-- Modal Buat SK -->
+<div class="modal fade" id="modalBuatSk" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form action="/lembaga-admin/persuratan/sk/simpan" method="POST" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Buat Surat Keputusan (SK)</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Jenis SK</label>
+                        <select name="sub_jenis" class="form-select form-select-sm">
+                            <option value="SK_UTAMA">SK Utama (5 Tahun)</option>
+                            <option value="SK_BIDANG">SK Bidang / Unit</option>
+                            <option value="SK_PC">SK PC</option>
+                            <option value="SK_PAC">SK PAC</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Bidang Terkait</label>
+                        <select name="bidangId" class="form-select form-select-sm" <%= (!central && userBidangId) ? 'disabled' : '' %>>
+                            <option value="">-- Umum / Lembaga --</option>
+                            <% (bidangs || []).forEach(b => { %>
+                                <option value="<%= b.id %>" <%= (!central && userBidangId && Number(userBidangId) === Number(b.id)) ? 'selected' : '' %>><%= b.nama_bidang %></option>
+                            <% }) %>
+                        </select>
+                        <% if (!central && userBidangId) { %>
+                            <input type="hidden" name="bidangId" value="<%= userBidangId %>">
+                        <% } %>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Masa Bakti (5 Tahun)</label>
+                        <input type="text" name="masa_bakti" class="form-control form-control-sm" value="2025 - 2030" required>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">Nomor SK (Otomatis / Manual)</label>
+                        <input type="text" name="nomor_surat" class="form-control form-control-sm" value="<%= (nextSk && nextSk.nomorPreview) || '' %>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Tanggal Ditetapkan</label>
+                        <input type="date" name="tanggal_surat" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0, 10) %>" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Nama Unit / PC / PAC</label>
+                        <input type="text" name="nama_unit" class="form-control form-control-sm" placeholder="Contoh: LINES, Wanita LDII, PC Ploso">
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Nama Ketua (TTD)</label>
+                        <input type="text" name="nama_ketua" class="form-control form-control-sm" value="<%= (lembaga && lembaga.nama_ketua) || '' %>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Nama Sekretaris (TTD)</label>
+                        <input type="text" name="nama_sekretaris" class="form-control form-control-sm" value="<%= (typeof defaultSekretaris !== 'undefined' && defaultSekretaris) ? defaultSekretaris : '' %>" placeholder="Nama lengkap & gelar">
+                    </div>
+                </div>
+
+                <!-- Bagian Konsiderans & Diktum (Dilipat agar layar tetap ringkas) -->
+                <div class="accordion mb-3" id="accKonsideransSk">
+                    <div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button collapsed py-2 small fw-semibold" type="button" data-bs-toggle="collapse" data-bs-target="#collapseKonsiderans">
+                                Menimbang, Mengingat, Memperhatikan & Diktum (Klik untuk ubah)
+                            </button>
+                        </h2>
+                        <div id="collapseKonsiderans" class="accordion-collapse collapse" data-bs-parent="#accKonsideransSk">
+                            <div class="accordion-body small">
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold">Menimbang (1 baris = 1 poin)</label>
+                                    <textarea name="menimbang_teks" rows="2" class="form-control form-control-sm"><%= (defaultTpl.menimbang || []).join('\n') %></textarea>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold">Mengingat (1 baris = 1 poin)</label>
+                                    <textarea name="mengingat_teks" rows="3" class="form-control form-control-sm"><%= (defaultTpl.mengingat || []).join('\n') %></textarea>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold">Memperhatikan (1 baris = 1 poin)</label>
+                                    <textarea name="memperhatikan_teks" rows="2" class="form-control form-control-sm"><%= (defaultTpl.memperhatikan || []).join('\n') %></textarea>
+                                </div>
+                                <div class="row g-2">
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">KESATU</label>
+                                        <input type="text" name="diktum_kesatu" class="form-control form-control-sm" value="<%= defaultTpl.diktum.kesatu %>">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">KETIGA (Masa Bakti)</label>
+                                        <input type="text" name="diktum_ketiga" class="form-control form-control-sm" value="<%= defaultTpl.diktum.ketiga %>">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Lampiran Susunan Pengurus -->
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <label class="form-label small fw-bold mb-0">Lampiran Susunan Pengurus</label>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="tambahBarisPeserta('skPesertaList', 'Pengurus')">+ Baris Pengurus</button>
+                </div>
+                <div id="skPesertaList" class="d-flex flex-column gap-2"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm fw-semibold">Simpan SK</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<%- include('_footer_scripts') %>

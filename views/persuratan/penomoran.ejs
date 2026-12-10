@@ -1,0 +1,98 @@
+<%- include('_header', {
+    pageTitle: 'Penomoran Surat',
+    activeSubmenu: 'penomoran'
+}) %>
+
+<div class="card p-3 bg-white mb-4">
+    <h6 class="fw-bold mb-1">Format & Urutan Nomor per Jenis Naskah</h6>
+    <small class="text-muted d-block mb-3">Token format: <code>{NO}</code>, <code>{NO_2DIGIT}</code>, <code>{BULAN_ROMAWI}</code>, <code>{TAHUN}</code>, <code>{KODE_JENIS}</code>, <code>{KODE_LEMBAGA}</code>.</small>
+
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Jenis</th>
+                    <th>Pola Format</th>
+                    <th style="width: 110px;">No. Terakhir</th>
+                    <th style="width: 100px;">Reset/Thn</th>
+                    <th>Pratinjau Berikutnya</th>
+                    <th class="text-end">Simpan</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% (formats || []).forEach(fmt => { %>
+                    <tr>
+                        <form action="/lembaga-admin/persuratan/penomoran/simpan" method="POST">
+                            <td>
+                                <div class="fw-bold"><%= fmt.kode_jenis %></div>
+                                <small class="text-muted"><%= fmt.nama_jenis %></small>
+                                <input type="hidden" name="kode_jenis" value="<%= fmt.kode_jenis %>">
+                                <input type="hidden" name="nama_jenis" value="<%= fmt.nama_jenis %>">
+                                <input type="hidden" name="kode_label" value="<%= fmt.kode_label || fmt.kode_jenis %>">
+                            </td>
+                            <td>
+                                <input type="text" name="pola_format" class="form-control form-control-sm" value="<%= fmt.pola_format %>" required>
+                            </td>
+                            <td>
+                                <input type="number" min="0" name="nomor_terakhir" class="form-control form-control-sm" value="<%= fmt.nomor_terakhir %>">
+                            </td>
+                            <td class="text-center">
+                                <input type="checkbox" name="reset_tahunan" value="1" class="form-check-input" <%= fmt.reset_tahunan ? 'checked' : '' %>>
+                            </td>
+                            <td><span class="badge bg-light text-dark border"><%= fmt.nextPreview %></span></td>
+                            <td class="text-end">
+                                <button type="submit" class="btn btn-sm btn-primary">Simpan</button>
+                            </td>
+                        </form>
+                    </tr>
+                <% }) %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Log Register Nomor Surat & Pembatalan -->
+<div class="card p-3 bg-white">
+    <h6 class="fw-bold mb-2">Log Nomor Surat Terbit</h6>
+    <div class="table-responsive">
+        <table class="table table-sm table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Jenis</th>
+                    <th>Nomor Surat</th>
+                    <th>Tanggal</th>
+                    <th>Perihal / Keterangan</th>
+                    <th>Status</th>
+                    <th class="text-end">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (!logSurat || logSurat.length === 0) { %>
+                    <tr><td colspan="6" class="text-muted small py-3 text-center">Belum ada nomor surat yang tercatat.</td></tr>
+                <% } else { %>
+                    <% logSurat.forEach(item => { %>
+                        <tr>
+                            <td><span class="badge bg-secondary"><%= item.jenis_surat %></span></td>
+                            <td class="fw-semibold"><%= item.nomor_surat %></td>
+                            <td><%= item.tanggal_surat || '-' %></td>
+                            <td><%= item.perihal_atau_maksud || item.nama_unit || '-' %></td>
+                            <td>
+                                <span class="badge <%= item.status === 'Batal' ? 'bg-danger' : 'bg-success' %>"><%= item.status %></span>
+                            </td>
+                            <td class="text-end">
+                                <% if (item.status !== 'Batal') { %>
+                                    <form action="/lembaga-admin/persuratan/surat/<%= item.id %>/batal" method="POST" class="d-inline" onsubmit="return confirm('Tandai nomor surat ini sebagai Batal?');">
+                                        <input type="hidden" name="redirect_to" value="/lembaga-admin/persuratan/penomoran">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">Batal</button>
+                                    </form>
+                                <% } %>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<%- include('_footer_scripts') %>

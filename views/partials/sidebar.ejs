@@ -144,6 +144,40 @@
                 </div>
             </li>
 
+            <!-- MENU PERSURATAN -->
+            <li class="nav-item mb-1">
+                <a href="#persuratanSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
+                    <span><i class="fas fa-envelope-open-text me-2"></i> Persuratan & SK</span>
+                    <i class="fas fa-chevron-down small"></i>
+                </a>
+                <div class="collapse ms-3 mt-1" id="persuratanSubmenu">
+                    <ul class="nav flex-column">
+                        <li class="nav-item mb-1">
+                            <a href="/lembaga-admin/persuratan/sk" class="nav-link text-white small py-1 sub-menu-link">
+                                <i class="fas fa-angle-right me-1"></i> Surat Keputusan (SK)
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a href="/lembaga-admin/persuratan/st" class="nav-link text-white small py-1 sub-menu-link">
+                                <i class="fas fa-angle-right me-1"></i> Surat Tugas (ST)
+                            </a>
+                        </li>
+                        <li class="nav-item mb-1">
+                            <a href="/lembaga-admin/persuratan/undangan" class="nav-link text-white small py-1 sub-menu-link">
+                                <i class="fas fa-angle-right me-1"></i> Undangan
+                            </a>
+                        </li>
+                        <% if (_sbIsCentral) { %>
+                            <li class="nav-item mb-1">
+                                <a href="/lembaga-admin/persuratan/penomoran" class="nav-link text-white small py-1 sub-menu-link">
+                                    <i class="fas fa-angle-right me-1"></i> Penomoran Surat
+                                </a>
+                            </li>
+                        <% } %>
+                    </ul>
+                </div>
+            </li>
+
             <!-- MENU PERENCANAAN -->
             <li class="nav-item mb-1">
                 <a href="#prokerSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">

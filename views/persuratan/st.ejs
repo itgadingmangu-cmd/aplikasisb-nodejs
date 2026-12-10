@@ -1,0 +1,143 @@
+<%- include('_header', {
+    pageTitle: 'Surat Tugas (ST)',
+    activeSubmenu: 'st',
+    modalTargetId: 'modalBuatSt',
+    modalButtonLabel: 'Buat Surat Tugas'
+}) %>
+
+<div class="card p-3 mb-3 bg-white">
+    <form method="GET" action="/lembaga-admin/persuratan/st" class="row g-2 align-items-end">
+        <div class="col-md-8">
+            <label class="form-label small fw-semibold mb-1">Cari Nomor / Maksud Tugas / Tempat</label>
+            <input type="text" name="q" class="form-control form-control-sm" value="<%= filters.q || '' %>" placeholder="Nomor ST, Sosialisasi, Muskab, Aula...">
+        </div>
+        <div class="col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-dark btn-sm w-100">Cari</button>
+            <a href="/lembaga-admin/persuratan/st" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+</div>
+
+<div class="card bg-white overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover table-clean mb-0">
+            <thead>
+                <tr>
+                    <th style="width: 45px;">No</th>
+                    <th>Nomor & Tanggal</th>
+                    <th>Maksud / Kegiatan Tugas</th>
+                    <th>Pelaksanaan</th>
+                    <th>Penerima</th>
+                    <th class="text-end">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (!daftarSt || daftarSt.length === 0) { %>
+                    <tr><td colspan="6" class="text-center text-muted py-4">Belum ada Surat Tugas.</td></tr>
+                <% } else { %>
+                    <% daftarSt.forEach((st, idx) => { %>
+                        <tr>
+                            <td><%= idx + 1 %></td>
+                            <td>
+                                <div class="fw-semibold"><%= st.nomor_surat %></div>
+                                <small class="text-muted"><%= st.tanggal_surat || '-' %></small>
+                            </td>
+                            <td><div class="fw-semibold"><%= st.perihal_atau_maksud || '-' %></div></td>
+                            <td>
+                                <div class="small"><%= st.tanggal_selesai || st.hari_pelaksanaan || '-' %></div>
+                                <small class="text-muted"><%= st.tempat_pelaksanaan || '' %></small>
+                            </td>
+                            <td><span class="badge bg-secondary-subtle text-dark"><%= (st.Pesertas && st.Pesertas.length) || 0 %> orang</span></td>
+                            <td class="text-end">
+                                <a href="/lembaga-admin/persuratan/cetak/<%= st.id %>" target="_blank" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-print me-1"></i> Cetak
+                                </a>
+                            </td>
+                        </tr>
+                    <% }) %>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Buat Surat Tugas -->
+<div class="modal fade" id="modalBuatSt" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form action="/lembaga-admin/persuratan/st/simpan" method="POST" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Buat Surat Tugas (ST)</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold">Nomor ST (Otomatis / Manual)</label>
+                        <input type="text" name="nomor_surat" class="form-control form-control-sm" value="<%= (nextSt && nextSt.nomorPreview) || '' %>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Tanggal Surat</label>
+                        <input type="date" name="tanggal_surat" class="form-control form-control-sm" value="<%= new Date().toISOString().slice(0, 10) %>" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Tanggal Kegiatan / Tugas</label>
+                        <input type="date" name="tanggal_selesai" class="form-control form-control-sm">
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Maksud / Uraian Tugas</label>
+                    <input type="text" name="perihal_atau_maksud" class="form-control form-control-sm" required placeholder="Contoh: Mengikuti Sosialisasi / Musyawarah Kabupaten...">
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Rujukan (Opsional)</label>
+                    <input type="text" name="rujukan" class="form-control form-control-sm" placeholder="Contoh: Undangan No. ... tanggal ...">
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Hari</label>
+                        <input type="text" name="hari_pelaksanaan" class="form-control form-control-sm" placeholder="Contoh: Rabu / Jum'at">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Jam / Pukul</label>
+                        <input type="text" name="waktu_pelaksanaan" class="form-control form-control-sm" placeholder="Contoh: 08.00 WIB s.d selesai">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Tempat</label>
+                        <input type="text" name="tempat_pelaksanaan" class="form-control form-control-sm" placeholder="Lokasi pelaksanaan">
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Nama Ketua (TTD)</label>
+                        <input type="text" name="nama_ketua" class="form-control form-control-sm" value="<%= (lembaga && lembaga.nama_ketua) || '' %>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Nama Sekretaris (TTD)</label>
+                        <input type="text" name="nama_sekretaris" class="form-control form-control-sm" value="<%= (typeof defaultSekretaris !== 'undefined' && defaultSekretaris) ? defaultSekretaris : '' %>" placeholder="Nama lengkap & gelar">
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Catatan Bawah</label>
+                    <input type="text" name="catatan" class="form-control form-control-sm" value="Selesai melaksanakan tugas supaya membuat laporan.">
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <label class="form-label small fw-bold mb-0">Daftar Penerima Tugas</label>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="tambahBarisPeserta('stPesertaList', 'Penerima Tugas')">+ Tambah Orang</button>
+                </div>
+                <div id="stPesertaList" class="d-flex flex-column gap-2"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm fw-semibold">Simpan Surat Tugas</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<%- include('_footer_scripts') %>

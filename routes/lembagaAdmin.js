@@ -8278,4 +8278,7 @@ router.get('/anggota/cetak-daftar-hadir/export-excel', isLoggedIn, async (req, r
   }
 });
 
+const persuratanRoutes = require("./persuratan");
+router.use("/persuratan", isLoggedIn, persuratanRoutes);
+
 module.exports = router;
