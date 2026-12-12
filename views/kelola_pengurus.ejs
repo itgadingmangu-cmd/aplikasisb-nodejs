@@ -1,3 +1,5 @@
+<% const _listAnggota = (typeof daftarAnggotaLembaga !== 'undefined' && Array.isArray(daftarAnggotaLembaga)) ? daftarAnggotaLembaga : []; %>
+<% const _sinkron = (typeof sinkronAnggota !== 'undefined' && sinkronAnggota) ? sinkronAnggota : { hasAnggotaData: false, unlinkedUsers: [], mismatchedUsers: [] }; %>
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -74,6 +76,11 @@
                                                     <td class="fw-bold text-muted"><%= index + 1 %></td>
                                                     <td>
                                                         <span class="fw-bold text-dark d-block"><%= usr.nama_lengkap %></span>
+                                                        <% if (usr.AnggotaLinked) { %>
+                                                            <span class="badge bg-success bg-opacity-10 text-success mt-1"><i class="fas fa-link me-1"></i>Terhubung Anggota</span>
+                                                        <% } else if (_sinkron.hasAnggotaData) { %>
+                                                            <span class="badge bg-warning bg-opacity-10 text-warning mt-1"><i class="fas fa-unlink me-1"></i>Belum tertaut anggota</span>
+                                                        <% } %>
                                                         <small class="text-muted">@<%= usr.username %></small>
                                                     </td>
                                                     <td>
@@ -124,7 +131,15 @@
                                 <div class="row g-3">
                                     <div class="col-md-4">
                                         <label class="form-label fw-bold small">Nama Lengkap & Gelar</label>
-                                        <input type="text" class="form-control" name="nama_lengkap" placeholder="Contoh: H. Ahmad Sutoyo" required>
+                                        <input type="hidden" name="anggotaId" id="hiddenAnggotaId" value="">
+                                        <input type="text" class="form-control" id="inputNamaPengurus" name="nama_lengkap" list="datalistAnggotaAdd" autocomplete="off" placeholder="<%= _listAnggota.length > 0 ? 'Ketik nama anggota (' + _listAnggota.length + ' data)...' : 'Contoh: H. Ahmad Sutoyo' %>" required>
+                                        <% if (_listAnggota.length > 0) { %>
+                                            <datalist id="datalistAnggotaAdd">
+                                                <% _listAnggota.forEach(a => { %>
+                                                    <option value="<%= a.nama_lengkap %>"><%= a.korda ? a.korda : (a.no_kta || '') %></option>
+                                                <% }) %>
+                                            </datalist>
+                                        <% } %>
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label fw-bold small">Username Login</label>
@@ -136,7 +151,7 @@
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label fw-bold small">Hierarki Jabatan</label>
-                                        <select class="form-select" name="jabatan" required>
+                                        <select class="form-select" name="jabatan" id="selectJabatanPengurus" required>
                                             <option value="">-- Pilih Jabatan --</option>
                                             <optgroup label="Pimpinan Tertinggi">
                                                 <option value="Ketua">Ketua</option>
@@ -149,6 +164,17 @@
                                                 <option value="Ketua Bidang">Ketua Bidang</option>
                                                 <option value="Anggota Bidang">Anggota Bidang</option>
                                             </optgroup>
+                                            <% if (lembagaData && Number(lembagaData.id) === 4) { %>
+                                                <optgroup label="Koordinator Daerah (Korda)">
+                                                    <option value="Korda KOTA">Korda KOTA</option>
+                                                    <option value="Korda BARAT">Korda BARAT</option>
+                                                    <option value="Korda TIMUR">Korda TIMUR</option>
+                                                    <option value="Korda UTARA">Korda UTARA</option>
+                                                    <option value="Korda SELATAN">Korda SELATAN</option>
+                                                    <option value="Korda KESAMBEN">Korda KESAMBEN</option>
+                                                    <option value="Korda MUHAJIR">Korda MUHAJIR</option>
+                                                </optgroup>
+                                            <% } %>
                                         </select>
                                     </div>
                                     <div class="col-md-4">
@@ -158,6 +184,9 @@
                                             <option value="pengurus_bidang">Pengurus Bidang (Akses Pengaju / Bidang)</option>
                                             <% if (lembagaData && String(lembagaData.nama_organisasi || lembagaData.nama || '').toLowerCase().includes('ldii')) { %>
                                                 <option value="wakil_bendahara">Wakil Bendahara (Setoran Daerah LDII)</option>
+                                            <% } %>
+                                            <% if (lembagaData && Number(lembagaData.id) === 4) { %>
+                                                <option value="korda">Korda / Koordinator Daerah (Wilayah Senkom)</option>
                                             <% } %>
                                         </select>
                                     </div>
@@ -172,11 +201,11 @@
                                             <% } %>
                                         </select>
                                     </div>
-                                    <div class="col-12 pt-2">
-                                        <button type="submit" class="p-2 px-4 btn btn-primary fw-bold">
-                                            <i class="fas fa-save me-1"></i> Simpan Pengurus
-                                        </button>
-                                    </div>
+                                </div>
+                                <div class="mt-3">
+                                    <button type="submit" class="btn btn-primary fw-bold px-4">
+                                        <i class="fas fa-save me-2"></i> Simpan Pengurus
+                                    </button>
                                 </div>
                             </form>
                         </div>
@@ -202,5 +231,30 @@
             });
         })();
     </script>
-</body>
-</html>
+
+<script>
+(function() {
+  const mapAnggota = new Map([
+    <% _listAnggota.forEach(a => { %>
+      [<%- JSON.stringify(String(a.nama_lengkap || '').trim().toLowerCase()) %>, { id: "<%= a.id %>", korda: <%- JSON.stringify(String(a.korda || '').trim()) %> }],
+    <% }) %>
+  ]);
+  const inp = document.getElementById("inputNamaPengurus");
+  const hid = document.getElementById("hiddenAnggotaId");
+  const selJab = document.querySelector('select[name="jabatan"]');
+  if (!inp || !hid) return;
+
+  function sync() {
+    const found = mapAnggota.get(String(inp.value || "").trim().toLowerCase());
+    hid.value = found ? found.id : "";
+    if (found && found.korda && selJab && (!selJab.value || selJab.value.toLowerCase().startsWith("korda"))) {
+      const target = "korda " + found.korda.toLowerCase();
+      for (const opt of selJab.options) {
+        if (opt.value.toLowerCase() === target) { selJab.value = opt.value; break; }
+      }
+    }
+  }
+  inp.addEventListener("input", sync);
+  inp.addEventListener("change", sync);
+})();
+</script>

@@ -157,4 +157,72 @@ Koordinator Daerah"></textarea>
     </div>
 </div>
 
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const prokersList = <%- JSON.stringify((typeof prokers !== "undefined" && prokers) || []) %>;
+  const prefill = <%- JSON.stringify((typeof prefillSurat !== "undefined" && prefillSurat) || null) %>;
+
+  document.querySelectorAll("form").forEach(function (form) {
+    const hasMaksud = form.querySelector("input[name=\"maksud_tugas\"], textarea[name=\"maksud_tugas\"]");
+    const hasAcara = form.querySelector("input[name=\"acara\"], textarea[name=\"acara\"]");
+    const targetTextField = hasMaksud || hasAcara;
+    const bidangSelect = form.querySelector("select[name=\"bidangId\"]");
+    const waktuInput = form.querySelector("input[name=\"waktu_pelaksanaan\"]");
+
+    if (!targetTextField || !prokersList.length) return;
+
+    const wrap = document.createElement("div");
+    wrap.className = "mb-3";
+    const opts = prokersList.map(function (p) {
+      const label = (p.nama_program || "Program Kerja") + (p.tahun ? " (" + p.tahun + ")" : "");
+      return `<option value="${p.id}">${label.replace(/"/g, """)}</option>`;
+    }).join("");
+
+    wrap.innerHTML = `
+      <label class="form-label small fw-semibold">Ambil Rujukan Program Kerja / Kegiatan (Opsional)</label>
+      <select class="form-select form-select-sm js-proker-picker">
+        <option value="">-- Isi Manual / Tanpa Rujukan Proker --</option>
+        ${opts}
+      </select>
+    `;
+
+    targetTextField.closest(".mb-3, .col-md-6, .col-md-12, .row")?.parentNode?.insertBefore(
+      wrap,
+      targetTextField.closest(".mb-3, .col-md-6, .col-md-12, .row")
+    );
+
+    const picker = wrap.querySelector(".js-proker-picker");
+    function applyProker(pObj) {
+      if (!pObj) return;
+      if (!targetTextField.value && pObj.nama_program) {
+        targetTextField.value = pObj.nama_program;
+      }
+      if (bidangSelect && pObj.bidangId) {
+        bidangSelect.value = String(pObj.bidangId);
+      }
+      if (waktuInput && !waktuInput.value && pObj.waktu_pelaksanaan) {
+        waktuInput.value = pObj.waktu_pelaksanaan;
+      }
+    }
+
+    if (picker) {
+      picker.addEventListener("change", function () {
+        const found = prokersList.find(function (item) { return String(item.id) === String(picker.value); });
+        if (found) {
+          targetTextField.value = found.nama_program || targetTextField.value;
+          if (bidangSelect && found.bidangId) bidangSelect.value = String(found.bidangId);
+          if (waktuInput && found.waktu_pelaksanaan) waktuInput.value = found.waktu_pelaksanaan;
+        }
+      });
+
+      if (prefill && prefill.prokerId) {
+        picker.value = String(prefill.prokerId);
+        applyProker(prefill);
+      }
+    }
+  });
+});
+</script>
+
 <%- include('_footer_scripts') %>

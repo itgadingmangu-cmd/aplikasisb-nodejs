@@ -1,3 +1,4 @@
+<% const _isKordaRole = (typeof userSession !== 'undefined' && userSession && String(userSession.role || '').toLowerCase() === 'korda'); %>
 <!-- Sidebar Responsif Global (Otomatis menyesuaikan laptop dan HP tanpa merusak fungsi) -->
 <div class="d-flex flex-column flex-shrink-0 p-3 text-white bg-primary sidebar-responsive" style="width: 280px; min-height: 100vh;">
 
@@ -100,11 +101,11 @@
 
             <!-- MENU INDUK: MANAJEMEN ANGGOTA -->
             <%
-              const _sbRole = String((typeof userSession !== 'undefined' && userSession && userSession.role) || '').trim().toLowerCase();
+              const _persRole = String((typeof userSession !== 'undefined' && userSession && userSession.role) || '').trim().toLowerCase();
               const _sbJabatan = String((typeof userSession !== 'undefined' && userSession && userSession.jabatan) || '').trim().toLowerCase();
               const _sbBidang = String((typeof userSession !== 'undefined' && userSession && userSession.nama_bidang) || '').trim().toLowerCase();
               const _sbHasBidang = Boolean(typeof userSession !== 'undefined' && userSession && (userSession.bidangId || userSession.id_bidang));
-              const _sbIsCentral = (_sbRole === 'superadmin' || _sbRole === 'admin' || _sbRole === 'admin_lembaga' || _sbRole === 'sekretaris' || _sbJabatan.includes('sekretaris') || _sbBidang === 'sekretaris' || !_sbHasBidang);
+              const _sbIsCentral = (_persRole === 'superadmin' || _persRole === 'admin' || _persRole === 'admin_lembaga' || _persRole === 'sekretaris' || _sbJabatan.includes('sekretaris') || _sbBidang === 'sekretaris' || !_sbHasBidang);
             %>
             <li class="nav-item mb-1">
                 <a href="#anggotaSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
@@ -136,7 +137,8 @@
                             </li>
                         <% } %>
                         <li class="nav-item mb-1">
-                            <a href="/lembaga-admin/anggota/rekap" class="nav-link text-white small py-1 sub-menu-link">
+                            <% if (!_isKordaRole) { %>
+<a href="/lembaga-admin/anggota/rekap" class="nav-link text-white small py-1 sub-menu-link">
                                 <i class="fas fa-angle-right me-1"></i> Laporan & Rekap
                             </a>
                         </li>
@@ -145,6 +147,15 @@
             </li>
 
             <!-- MENU PERSURATAN -->
+            <%
+              const _canManageSkAndNumbering = (
+                (typeof _sbIsCentral !== "undefined" && _sbIsCentral) ||
+                ["superadmin", "admin", "admin_lembaga"].includes(
+                  String(((typeof user !== "undefined" && user && user.role) || (typeof userSession !== "undefined" && userSession && userSession.role) || "")).trim().toLowerCase()
+                ) ||
+                String(((typeof user !== "undefined" && user && user.jabatan) || (typeof userSession !== "undefined" && userSession && userSession.jabatan) || "")).trim().toLowerCase().includes("sekretaris")
+              );
+            %>
             <li class="nav-item mb-1">
                 <a href="#persuratanSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
                     <span><i class="fas fa-envelope-open-text me-2"></i> Persuratan & SK</span>
@@ -152,11 +163,13 @@
                 </a>
                 <div class="collapse ms-3 mt-1" id="persuratanSubmenu">
                     <ul class="nav flex-column">
-                        <li class="nav-item mb-1">
-                            <a href="/lembaga-admin/persuratan/sk" class="nav-link text-white small py-1 sub-menu-link">
-                                <i class="fas fa-angle-right me-1"></i> Surat Keputusan (SK)
-                            </a>
-                        </li>
+                        <% if (_canManageSkAndNumbering) { %>
+                            <li class="nav-item mb-1">
+                                <a href="/lembaga-admin/persuratan/sk" class="nav-link text-white small py-1 sub-menu-link">
+                                    <i class="fas fa-angle-right me-1"></i> Surat Keputusan (SK)
+                                </a>
+                            </li>
+                        <% } %>
                         <li class="nav-item mb-1">
                             <a href="/lembaga-admin/persuratan/st" class="nav-link text-white small py-1 sub-menu-link">
                                 <i class="fas fa-angle-right me-1"></i> Surat Tugas (ST)
@@ -167,7 +180,7 @@
                                 <i class="fas fa-angle-right me-1"></i> Undangan
                             </a>
                         </li>
-                        <% if (_sbIsCentral) { %>
+                        <% if (_canManageSkAndNumbering) { %>
                             <li class="nav-item mb-1">
                                 <a href="/lembaga-admin/persuratan/penomoran" class="nav-link text-white small py-1 sub-menu-link">
                                     <i class="fas fa-angle-right me-1"></i> Penomoran Surat
@@ -180,7 +193,8 @@
 
             <!-- MENU PERENCANAAN -->
             <li class="nav-item mb-1">
-                <a href="#prokerSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
+                <% if (!_isKordaRole) { %>
+<a href="#prokerSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
                     <span><i class="fas fa-tasks me-2"></i> Perencanaan</span>
                     <i class="fas fa-chevron-down small"></i>
                 </a>
@@ -332,6 +346,8 @@
                 <span class="text-white-50" style="font-size: 0.75rem;"><%= typeof userSession !== 'undefined' && userSession ? (userSession.role === 'superadmin' ? 'Superadmin' : (userSession.nama_bidang ? userSession.nama_bidang : 'Admin Lembaga')) : '' %></span>
             </div>
         </div>
+<% } %>
+<% } %>
         <a href="/logout" class="btn btn-light btn-sm w-100 text-danger fw-bold rounded-3">
             <i class="fas fa-sign-out-alt me-1"></i> Keluar
         </a>

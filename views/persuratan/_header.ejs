@@ -43,12 +43,20 @@
             </div>
         </div>
 
+        <%
+          const _hUser = (typeof user !== "undefined" && user) || (typeof userSession !== "undefined" && userSession) || {};
+          const _hRole = String(_hUser.role || "").trim().toLowerCase();
+          const _hJab = String(_hUser.jabatan || "").trim().toLowerCase();
+          const _canSkAndNum = (_hRole === "superadmin" || _hRole === "admin" || _hRole === "admin_lembaga" || _hJab.includes("sekretaris"));
+        %>
         <ul class="nav subnav-pills gap-1 mb-3 bg-white p-2 rounded-3 shadow-sm">
-            <li class="nav-item">
-                <a class="nav-link <%= _sub === 'sk' ? 'active' : '' %>" href="/lembaga-admin/persuratan/sk">
-                    <i class="fas fa-file-signature me-1"></i> SK
-                </a>
-            </li>
+            <% if (_canSkAndNum) { %>
+                <li class="nav-item">
+                    <a class="nav-link <%= _sub === 'sk' ? 'active' : '' %>" href="/lembaga-admin/persuratan/sk">
+                        <i class="fas fa-file-signature me-1"></i> SK
+                    </a>
+                </li>
+            <% } %>
             <li class="nav-item">
                 <a class="nav-link <%= _sub === 'st' ? 'active' : '' %>" href="/lembaga-admin/persuratan/st">
                     <i class="fas fa-briefcase me-1"></i> Surat Tugas
@@ -59,7 +67,7 @@
                     <i class="fas fa-mail-bulk me-1"></i> Undangan
                 </a>
             </li>
-            <% if (typeof central !== 'undefined' && central) { %>
+            <% if (_canSkAndNum) { %>
                 <li class="nav-item">
                     <a class="nav-link <%= _sub === 'penomoran' ? 'active' : '' %>" href="/lembaga-admin/persuratan/penomoran">
                         <i class="fas fa-hashtag me-1"></i> Penomoran

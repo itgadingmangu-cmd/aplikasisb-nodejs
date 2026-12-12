@@ -27,6 +27,32 @@ async function ensurePersuratanTables() {
   _persuratanTablesReady = true;
 }
 
+function canManageSkAndNumbering(user) {
+  if (!user) return false;
+  const role = String(user.role || "").trim().toLowerCase();
+  const jabatan = String(user.jabatan || "").trim().toLowerCase();
+  return (
+    role === "superadmin" ||
+    role === "admin" ||
+    role === "admin_lembaga" ||
+    jabatan.includes("sekretaris")
+  );
+}
+
+function buildPrefillFromProker(prokers, rawProkerId) {
+  const pid = parseInt(rawProkerId, 10);
+  if (!pid || !Array.isArray(prokers)) return null;
+  const p = prokers.find(item => Number(item.id) === pid);
+  if (!p) return null;
+  return {
+    prokerId: p.id,
+    bidangId: p.bidangId || "",
+    judul: p.nama_program || "",
+    waktu: p.waktu_pelaksanaan || "",
+    catatan: p.deskripsi || ""
+  };
+}
+
 function getReqLembagaId(req) {
   const user = req.session && req.session.user;
   const fromQuery = Number(req.query && req.query.lembagaId);
@@ -160,9 +186,10 @@ async function ensureDefaultFormats(lembagaId, lembaga) {
 
 async function previewNextNomor(lembagaId, kodeJenis, lembaga, tanggalStr) {
   const formats = await ensureDefaultFormats(lembagaId, lembaga);
-  const target = formats.find(f => String(f.kode_jenis).toUpperCase() === String(kodeJenis || '').toUpperCase());
-  const pola = (target && target.pola_format) || '{NO}/{KODE_JENIS}/{KODE_LEMBAGA}/{BULAN_ROMAWI}/{TAHUN}';
-  const kodeLabel = (target && target.kode_label) || kodeJenis;
+  const kodeUpper = String(kodeJenis || "").trim().toUpperCase();
+  const target = formats.find(f => String(f.kode_jenis).toUpperCase() === kodeUpper);
+  const pola = (target && target.pola_format) || "{NO}/{KODE_JENIS}/{KODE_LEMBAGA}/{BULAN_ROMAWI}/{TAHUN}";
+  const kodeLabel = (target && target.kode_label) || kodeUpper;
   const tgl = tanggalStr ? new Date(tanggalStr) : new Date();
   const validTgl = Number.isNaN(tgl.getTime()) ? new Date() : tgl;
   const tahun = validTgl.getFullYear();
@@ -171,12 +198,22 @@ async function previewNextNomor(lembagaId, kodeJenis, lembaga, tanggalStr) {
   if (target && target.reset_tahunan && Number(target.tahun_counter) !== tahun) {
     lastUrut = 0;
   }
+
+  if (SuratDokumen && lembagaId && kodeUpper) {
+    const existingCount = await SuratDokumen.count({
+      where: { lembagaId, jenis_surat: kodeUpper }
+    });
+    if (Number(existingCount || 0) > lastUrut) {
+      lastUrut = Number(existingCount);
+    }
+  }
+
   const nextUrut = lastUrut + 1;
 
-  const kodeLembaga = String((lembaga && lembaga.nama_organisasi) || 'ORG')
-    .replace(/[^A-Za-z0-9]/g, ' ')
+  const kodeLembaga = String((lembaga && lembaga.nama_organisasi) || "ORG")
+    .replace(/[^A-Za-z0-9]/g, " ")
     .trim()
-    .split(/\s+/)[0] || 'ORG';
+    .split(/\s+/)[0] || "ORG";
 
   const nomorPreview = FormatNomorSurat.susunNomorSurat(pola, nextUrut, {
     tanggal: validTgl,
@@ -194,88 +231,22 @@ async function consumeNomorUrut(lembagaId, kodeJenis, lembaga, tanggalStr, nomor
   const validTgl = Number.isNaN(tgl.getTime()) ? new Date() : tgl;
   const tahun = validTgl.getFullYear();
   const info = await previewNextNomor(lembagaId, kodeJenis, lembaga, tanggalStr);
-  const nomorFinal = String(nomorManual || '').trim() || info.nomorPreview;
+
+  const rawInput = String(nomorManual || "").trim();
+  const isDuplicate = (rawInput && SuratDokumen && lembagaId)
+    ? Boolean(await SuratDokumen.findOne({ where: { lembagaId, nomor_surat: rawInput } }))
+    : false;
+
+  const nomorFinal = (!rawInput || isDuplicate) ? info.nomorPreview : rawInput;
 
   if (info.format) {
-    const baseUrut = (info.format.reset_tahunan && Number(info.format.tahun_counter) !== tahun)
-      ? 0
-      : Number(info.format.nomor_terakhir || 0);
     await info.format.update({
-      nomor_terakhir: baseUrut + 1,
+      nomor_terakhir: info.nextUrut,
       tahun_counter: tahun
     });
   }
 
-  return { nomorSurat: nomorFinal, nomorUrut: info.nextUrut, tahunSurat: tahun };
-}
-
-function parseLinesField(val) {
-  if (Array.isArray(val)) {
-    return val.map(s => String(s || '').trim()).filter(Boolean);
-  }
-  if (!val) return [];
-  return String(val)
-    .split(/\r?\n/)
-    .map(s => s.replace(/^\s*(?:[a-zA-Z0-9]+[\.)]\s*)/, '').trim())
-    .filter(Boolean);
-}
-
-function parsePesertaPayload(body, allAnggotaMap = new Map()) {
-  const rows = [];
-  const names = Array.isArray(body.peserta_nama) ? body.peserta_nama : (body.peserta_nama ? [body.peserta_nama] : []);
-  const ids = Array.isArray(body.peserta_anggota_id) ? body.peserta_anggota_id : (body.peserta_anggota_id ? [body.peserta_anggota_id] : []);
-  const jabatans = Array.isArray(body.peserta_jabatan) ? body.peserta_jabatan : (body.peserta_jabatan ? [body.peserta_jabatan] : []);
-  const hps = Array.isArray(body.peserta_hp) ? body.peserta_hp : (body.peserta_hp ? [body.peserta_hp] : []);
-  const wilayahs = Array.isArray(body.peserta_wilayah) ? body.peserta_wilayah : (body.peserta_wilayah ? [body.peserta_wilayah] : []);
-  const bloks = Array.isArray(body.peserta_blok) ? body.peserta_blok : (body.peserta_blok ? [body.peserta_blok] : []);
-
-  const maxLen = Math.max(names.length, ids.length, jabatans.length);
-  for (let i = 0; i < maxLen; i++) {
-    const anggotaIdNum = Number(ids[i] || 0) || null;
-    const refAnggota = anggotaIdNum ? allAnggotaMap.get(anggotaIdNum) : null;
-    const nama = String(names[i] || (refAnggota && refAnggota.nama_lengkap) || '').trim();
-    if (!nama) continue;
-
-    rows.push({
-      anggotaId: anggotaIdNum,
-      bidangId: (refAnggota && refAnggota.bidangId) || null,
-      nama_penerima: nama,
-      jabatan_penerima: String(jabatans[i] || (refAnggota && refAnggota.jabatan) || '').trim() || null,
-      no_hp_penerima: String(hps[i] || (refAnggota && refAnggota.no_hp) || '').trim() || null,
-      korda_atau_wilayah: String(wilayahs[i] || (refAnggota && refAnggota.korda) || '').trim() || null,
-      blok_struktur: String(bloks[i] || 'Umum').trim() || 'Umum',
-      status_penugasan: 'Aktif',
-      urutan: i + 1
-    });
-  }
-
-  // Dukungan tambahan daftar anggota terpilih via checkbox / multi-select
-  const selectedIdsRaw = Array.isArray(body.anggota_terpilih_ids)
-    ? body.anggota_terpilih_ids
-    : (body.anggota_terpilih_ids ? [body.anggota_terpilih_ids] : []);
-  const existingIds = new Set(rows.map(r => r.anggotaId).filter(Boolean));
-  let seq = rows.length;
-  for (const rawId of selectedIdsRaw) {
-    const aid = Number(rawId || 0);
-    if (!aid || existingIds.has(aid)) continue;
-    const ag = allAnggotaMap.get(aid);
-    if (!ag) continue;
-    existingIds.add(aid);
-    seq += 1;
-    rows.push({
-      anggotaId: ag.id,
-      bidangId: ag.bidangId || null,
-      nama_penerima: ag.nama_lengkap,
-      jabatan_penerima: ag.jabatan || ag.unsur || null,
-      no_hp_penerima: ag.no_hp || null,
-      korda_atau_wilayah: ag.korda || ag.nama_pc || null,
-      blok_struktur: String(body.blok_default || 'Peserta').trim() || 'Peserta',
-      status_penugasan: 'Aktif',
-      urutan: seq
-    });
-  }
-
-  return rows;
+  return { nomorFinal, nextUrut: info.nextUrut, tahun };
 }
 
 async function loadCommonContext(req) {
@@ -408,6 +379,7 @@ function renderPersuratanPage(req, res, viewName, payload = {}) {
 // 1. SUB-MENU: SURAT KEPUTUSAN (SK) + KOORBID
 // ==========================================
 router.get('/sk', async (req, res) => {
+  if (!canManageSkAndNumbering(req.session && req.session.user)) return res.redirect('/lembaga-admin/persuratan/st');
   try {
     const ctx = await loadCommonContext(req);
     if (!ctx.lembagaId) return res.redirect('/lembaga-admin');
@@ -467,6 +439,7 @@ router.get('/sk', async (req, res) => {
 });
 
 router.post('/sk/simpan', async (req, res) => {
+  if (!canManageSkAndNumbering(req.session && req.session.user)) return res.status(403).send('Akses ditolak: khusus Admin Lembaga / Sekretaris.');
   try {
     const ctx = await loadCommonContext(req);
     if (!ctx.lembagaId) return res.redirect('/lembaga-admin');
@@ -821,6 +794,7 @@ router.post('/undangan/simpan', async (req, res) => {
 // 4. SUB-MENU: PENOMORAN SURAT & LOG
 // ==========================================
 router.get('/penomoran', async (req, res) => {
+  if (!canManageSkAndNumbering(req.session && req.session.user)) return res.redirect('/lembaga-admin/persuratan/st');
   try {
     const ctx = await loadCommonContext(req);
     if (!ctx.lembagaId) return res.redirect('/lembaga-admin');
@@ -856,6 +830,7 @@ router.get('/penomoran', async (req, res) => {
 });
 
 router.post('/penomoran/simpan', async (req, res) => {
+  if (!canManageSkAndNumbering(req.session && req.session.user)) return res.status(403).send('Akses ditolak: khusus Admin Lembaga / Sekretaris.');
   try {
     const ctx = await loadCommonContext(req);
     if (!ctx.lembagaId || !ctx.central) return res.redirect('/lembaga-admin/persuratan/penomoran');
@@ -931,6 +906,71 @@ router.post('/surat/:id/batal', async (req, res) => {
 // ==========================================
 // 5. CETAK DOKUMEN (SK, ST, UNDANGAN)
 // ==========================================
+router.post('/surat/:id/edit', async (req, res) => {
+  try {
+    const ctx = await loadCommonContext(req);
+    const { lembagaId, user } = ctx;
+    const surat = await SuratDokumen.findByPk(req.params.id);
+    if (!surat || (lembagaId && Number(surat.lembagaId) !== Number(lembagaId))) {
+      return res.status(404).send("Dokumen surat tidak ditemukan.");
+    }
+    if (String(surat.jenis_surat).toUpperCase() === "SK" && !canManageSkAndNumbering(user)) {
+      return res.status(403).send("Akses ditolak.");
+    }
+
+    const isi = Object.assign({}, surat.isi_json || {});
+    isi.penandatangan = Object.assign({}, isi.penandatangan || {}, {
+      nama_kiri: req.body.nama_ketua !== undefined ? String(req.body.nama_ketua).trim() : ((isi.penandatangan && isi.penandatangan.nama_kiri) || ""),
+      nama_kanan: req.body.nama_sekretaris !== undefined ? String(req.body.nama_sekretaris).trim() : ((isi.penandatangan && isi.penandatangan.nama_kanan) || "")
+    });
+
+    await surat.update({
+      tanggal_surat: req.body.tanggal_surat ? String(req.body.tanggal_surat).trim() : surat.tanggal_surat,
+      perihal_atau_maksud: req.body.perihal_atau_maksud !== undefined ? String(req.body.perihal_atau_maksud).trim() : surat.perihal_atau_maksud,
+      hari_pelaksanaan: req.body.hari_pelaksanaan !== undefined ? String(req.body.hari_pelaksanaan).trim() : surat.hari_pelaksanaan,
+      waktu_pelaksanaan: req.body.waktu_pelaksanaan !== undefined ? String(req.body.waktu_pelaksanaan).trim() : surat.waktu_pelaksanaan,
+      tempat_pelaksanaan: req.body.tempat_pelaksanaan !== undefined ? String(req.body.tempat_pelaksanaan).trim() : surat.tempat_pelaksanaan,
+      pakaian: req.body.pakaian !== undefined ? String(req.body.pakaian).trim() : surat.pakaian,
+      catatan: req.body.catatan !== undefined ? String(req.body.catatan).trim() : surat.catatan,
+      isi_json: isi
+    });
+
+    req.session.flash = { type: "success", text: "Perubahan dokumen " + surat.nomor_surat + " berhasil disimpan." };
+    const backMap = { SK: "/lembaga-admin/persuratan/sk", ST: "/lembaga-admin/persuratan/st", UNDANGAN: "/lembaga-admin/persuratan/undangan" };
+    return res.redirect(backMap[String(surat.jenis_surat).toUpperCase()] || "/lembaga-admin/persuratan/st");
+  } catch (err) {
+    console.error("Error edit surat:", err);
+    req.session.flash = { type: "danger", text: "Gagal menyimpan perubahan dokumen." };
+    return res.redirect("back");
+  }
+});
+
+router.post('/surat/:id/hapus', async (req, res) => {
+  try {
+    const ctx = await loadCommonContext(req);
+    const { lembagaId, user } = ctx;
+    if (!canManageSkAndNumbering(user)) {
+      return res.status(403).send("Hanya Admin Lembaga / Sekretaris yang dapat menghapus arsip surat batal.");
+    }
+    const surat = await SuratDokumen.findByPk(req.params.id);
+    if (!surat || (lembagaId && Number(surat.lembagaId) !== Number(lembagaId))) {
+      return res.status(404).send("Dokumen surat tidak ditemukan.");
+    }
+    if (surat.status !== "Batal") {
+      req.session.flash = { type: "warning", text: "Hanya surat berstatus Batal yang dapat dihapus permanen." };
+      return res.redirect("/lembaga-admin/persuratan/penomoran");
+    }
+    await SuratPeserta.destroy({ where: { suratId: surat.id } });
+    await surat.destroy();
+    req.session.flash = { type: "success", text: "Arsip nomor surat batal " + surat.nomor_surat + " telah dihapus." };
+    return res.redirect("/lembaga-admin/persuratan/penomoran");
+  } catch (err) {
+    console.error("Error hapus surat:", err);
+    req.session.flash = { type: "danger", text: "Gagal menghapus arsip surat." };
+    return res.redirect("/lembaga-admin/persuratan/penomoran");
+  }
+});
+
 router.get('/cetak/:id', async (req, res) => {
   try {
     const ctx = await loadCommonContext(req);

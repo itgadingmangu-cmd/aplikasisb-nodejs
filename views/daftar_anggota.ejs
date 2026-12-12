@@ -328,9 +328,15 @@
                                     <button type="submit" name="bulk_type" value="set_daerah" class="btn btn-outline-dark fw-semibold">Set Daerah</button>
                                 </div>
 
-                                <button type="submit" name="bulk_type" value="hapus" class="btn btn-sm btn-danger fw-semibold" onclick="return confirm('Yakin ingin menghapus seluruh data anggota yang dicentang?');">
-                                    <i class="fas fa-trash-alt me-1"></i> Hapus Tercentang
-                                </button>
+                                <% if (typeof userSession !== 'undefined' && userSession && String(userSession.role || '').toLowerCase() === 'korda') { %>
+                                    <button type="submit" name="bulk_type" value="nonaktifkan" class="btn btn-sm btn-secondary fw-semibold" onclick="return confirm('Yakin ingin menonaktifkan seluruh data anggota yang dicentang?');">
+                                        <i class="fas fa-user-slash me-1"></i> Nonaktifkan Tercentang
+                                    </button>
+                                <% } else { %>
+                                    <button type="submit" name="bulk_type" value="hapus" class="btn btn-sm btn-danger fw-semibold" onclick="return confirm('Yakin ingin menghapus permanen seluruh data anggota yang dicentang?');">
+                                        <i class="fas fa-trash-alt me-1"></i> Hapus Tercentang
+                                    </button>
+                                <% } %>
                             <% } %>
                         </div>
                     </form>
@@ -511,11 +517,19 @@
                                                             <i class="fas fa-sitemap"></i>
                                                         </button>
                                                     <% } %>
-                                                    <form action="/lembaga-admin/anggota/hapus/<%= item.id %>" method="POST" class="d-inline" data-nama="<%= item.nama_lengkap %>" onsubmit="return confirm('Hapus data anggota ' + JSON.stringify(this.dataset.nama) + '?');">
-                                                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus">
-                                                            <i class="fas fa-trash-alt"></i>
-                                                        </button>
-                                                    </form>
+                                                    <% if (typeof userSession !== 'undefined' && userSession && String(userSession.role || '').toLowerCase() === 'korda') { %>
+                                                        <form action="/lembaga-admin/anggota/hapus/<%= item.id %>" method="POST" class="d-inline" data-nama="<%= item.nama_lengkap %>" onsubmit="return confirm('Nonaktifkan anggota ' + JSON.stringify(this.dataset.nama) + '?');">
+                                                            <button type="submit" class="btn btn-outline-secondary btn-sm" title="Nonaktifkan Anggota">
+                                                                <i class="fas fa-user-slash"></i>
+                                                            </button>
+                                                        </form>
+                                                    <% } else { %>
+                                                        <form action="/lembaga-admin/anggota/hapus/<%= item.id %>" method="POST" class="d-inline" data-nama="<%= item.nama_lengkap %>" onsubmit="return confirm('Hapus permanen data anggota ' + JSON.stringify(this.dataset.nama) + '?');">
+                                                            <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus Permanen">
+                                                                <i class="fas fa-trash-alt"></i>
+                                                            </button>
+                                                        </form>
+                                                    <% } %>
                                                 </td>
                                             <% } %>
                                         </tr>

@@ -219,6 +219,27 @@
                     </div>
                 </div>
 
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Koorbid Terkait (Opsional)</label>
+                        <select name="koorbid_anggota_id" class="form-select form-select-sm">
+                            <option value="">-- Tidak Menetapkan Koorbid Baru --</option>
+                            <% (angs || []).forEach(a => { %>
+                                <option value="<%= a.id %>"><%= a.nama_lengkap %> <%= a.jabatan ? "(" + a.jabatan + ")" : "" %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Bidang Koorbid (Jika Dipilih)</label>
+                        <select name="koorbid_bidang_id" class="form-select form-select-sm">
+                            <option value="">-- Ikuti Bidang Terkait SK --</option>
+                            <% (bidangs || []).forEach(b => { %>
+                                <option value="<%= b.id %>"><%= b.nama_bidang %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                </div>
+
                 <!-- Bagian Konsiderans & Diktum (Dilipat agar layar tetap ringkas) -->
                 <div class="accordion mb-3" id="accKonsideransSk">
                     <div class="accordion-item">

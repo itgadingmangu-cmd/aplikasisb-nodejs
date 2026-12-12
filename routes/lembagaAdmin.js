@@ -1273,23 +1273,52 @@ router.get('/bidang/hapus/:id', isLoggedIn, isAdminLembaga, async (req, res) => 
 // ==========================================
 // MODUL MANAJEMEN PENGURUS (KHUSUS ADMIN STRUKTURAL)
 // ==========================================
+let userAnggotaColReady = false;
+async function ensureUserAnggotaColumn() {
+  if (userAnggotaColReady) return;
+  try {
+    const qi = (typeof User !== 'undefined' && User.sequelize) ? User.sequelize.getQueryInterface() : null;
+    if (!qi) return;
+    const cols = await qi.describeTable("Users");
+    if (!cols.anggotaId) {
+      await qi.addColumn("Users", "anggotaId", {
+        type: DataTypes.INTEGER,
+        allowNull: true
+      });
+    }
+    userAnggotaColReady = true;
+  } catch (e) {
+    console.warn("Info kolom anggotaId Users:", e.message);
+  }
+}
+
 router.get('/pengurus', isLoggedIn, isAdminLembaga, async (req, res) => {
     try {
+        await ensureUserAnggotaColumn();
         const lembagaId = getActiveLembagaId(req.session.user);
         const pengaturan = await getCachedPengaturan();
         const tahunAktifInt = getTahunAktifInt(pengaturan);
 
-        const [lembagaData, users, bidangs] = await Promise.all([
+        if (typeof ensureUserAnggotaColumn === "function") {
+            await ensureUserAnggotaColumn();
+        }
+        const [lembagaData, users, bidangs, anggotas] = await Promise.all([
             Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
             User.findAll({
                 where: { lembagaId },
-                attributes: USER_SAFE_ATTRIBUTES,
+                attributes: [...USER_SAFE_ATTRIBUTES, 'anggotaId'],
                 include: [{ model: Bidang, as: 'Bidang', attributes: ['id', 'nama_bidang'] }],
                 order: [['id', 'ASC']]
             }),
             Bidang.findAll({
                 where: { lembagaId, tahun: tahunAktifInt },
                 order: [['id', 'ASC']]
+            }),
+            Anggota.findAll({
+                where: { lembagaId },
+                attributes: ['id', 'nama_lengkap', 'jabatan', 'unsur', 'korda', 'no_anggota', 'no_kta'],
+                order: [['nama_lengkap', 'ASC']],
+                raw: true
             })
         ]);
 
@@ -1297,13 +1326,50 @@ router.get('/pengurus', isLoggedIn, isAdminLembaga, async (req, res) => {
             req.session.error_msg = 'Data lembaga tidak ditemukan!';
             return res.redirect('/lembaga-admin');
         }
+        const normNama = (val) => String(val || "").replace(/\s+/g, " ").trim().toLowerCase();
+        const stripGelar = (val) => normNama(String(val || "").split(",")[0]);
+
+        const anggotaMap = new Map(anggotas.map(a => [Number(a.id), a]));
+        const anggotaByFullName = new Map();
+        const anggotaByBaseName = new Map();
+        for (const a of anggotas) {
+            const fullKey = normNama(a.nama_lengkap);
+            const baseKey = stripGelar(a.nama_lengkap);
+            if (fullKey && !anggotaByFullName.has(fullKey)) anggotaByFullName.set(fullKey, a);
+            if (baseKey && !anggotaByBaseName.has(baseKey)) anggotaByBaseName.set(baseKey, a);
+        }
+
+        for (const u of users) {
+            let linked = u.anggotaId ? (anggotaMap.get(Number(u.anggotaId)) || null) : null;
+            if (!linked) {
+                const fullKey = normNama(u.nama_lengkap);
+                const baseKey = stripGelar(u.nama_lengkap);
+                const match = (fullKey && anggotaByFullName.get(fullKey)) || (baseKey && anggotaByBaseName.get(baseKey)) || null;
+                if (match) {
+                    linked = match;
+                    if (Number(u.anggotaId) !== Number(match.id)) {
+                        u.anggotaId = match.id;
+                        await User.update({ anggotaId: match.id }, { where: { id: u.id, lembagaId } });
+                    }
+                }
+            }
+            u.AnggotaLinked = linked;
+            if (typeof u.setDataValue === "function") {
+                u.setDataValue("AnggotaLinked", linked);
+            }
+        }
         lembagaData.Users = users;
         lembagaData.Bidangs = bidangs;
+        const sinkronAnggota = typeof evaluasiSinkronPengurusAnggota === "function"
+            ? evaluasiSinkronPengurusAnggota(users, anggotas)
+            : { hasAnggotaData: anggotas.length > 0, unlinkedUsers: [], mismatchedUsers: [] };
 
         return res.render('kelola_pengurus', {
             pengaturan,
             userSession: req.session.user,
-            lembagaData
+            lembagaData,
+            daftarAnggotaLembaga: anggotas,
+            sinkronAnggota
         });
     } catch (err) {
         console.error('Error halaman pengurus:', err);
@@ -1342,19 +1408,36 @@ router.post('/pengurus/tambah', isLoggedIn, isAdminLembaga, async (req, res) => 
         }
 
         const hashedPassword = bcrypt.hashSync(password.trim(), 10);
-        const lembagaAktifObj = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi', 'nama'] });
+        const lembagaAktifObj = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] });
         let safeRole = role || 'pengurus_bidang';
         if (safeRole === 'wakil_bendahara' && !isLembagaLdii(lembagaAktifObj)) {
             safeRole = 'pengurus_bidang';
         }
+        if (safeRole === 'korda' && Number(lembagaId) !== SENKOM_LEMBAGA_ID) {
+            safeRole = 'pengurus_bidang';
+        }
+
+        await ensureUserAnggotaColumn();
+        const namaBersih = nama_lengkap.trim();
+        let matchedAnggotaAdd = null;
+        if (req.body.anggotaId) {
+            const pId = parsePositiveInt(req.body.anggotaId);
+            if (pId) matchedAnggotaAdd = await Anggota.findOne({ where: { id: pId, lembagaId }, attributes: ['id', 'nama_lengkap'] });
+        }
+        if (!matchedAnggotaAdd) {
+            const allA = await Anggota.findAll({ where: { lembagaId }, attributes: ['id', 'nama_lengkap'], raw: true });
+            const targetNorm = namaBersih.replace(/\s+/g, ' ').toLowerCase();
+            matchedAnggotaAdd = allA.find(a => String(a.nama_lengkap || '').replace(/\s+/g, ' ').trim().toLowerCase() === targetNorm) || null;
+        }
 
         await User.create({
-            nama_lengkap: nama_lengkap.trim(),
+            nama_lengkap: matchedAnggotaAdd ? matchedAnggotaAdd.nama_lengkap.trim() : namaBersih,
             username: cleanUsername,
             password: hashedPassword,
             role: safeRole,
             jabatan: jabatan ? jabatan.trim() : null,
             id_bidang: validBidangId,
+            anggotaId: matchedAnggotaAdd ? matchedAnggotaAdd.id : null,
             lembagaId
         });
 
@@ -1377,15 +1460,22 @@ router.get('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =>
         const pengaturan = await getCachedPengaturan();
         const tahunAktifInt = getTahunAktifInt(pengaturan);
 
-        const [targetUser, lembagaData, bidangs] = await Promise.all([
+        await ensureUserAnggotaColumn();
+        const [targetUser, lembagaData, bidangs, anggotas] = await Promise.all([
             User.findOne({
                 where: { id: userId, lembagaId },
-                attributes: USER_SAFE_ATTRIBUTES
+                attributes: [...USER_SAFE_ATTRIBUTES, 'anggotaId']
             }),
             Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
             Bidang.findAll({
                 where: { lembagaId, tahun: tahunAktifInt },
                 order: [['id', 'ASC']]
+            }),
+            Anggota.findAll({
+                where: { lembagaId },
+                attributes: ['id', 'nama_lengkap', 'jabatan', 'unsur', 'korda', 'no_anggota', 'no_kta'],
+                order: [['nama_lengkap', 'ASC']],
+                raw: true
             })
         ]);
 
@@ -1402,7 +1492,8 @@ router.get('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =>
             pengaturan,
             userSession: req.session.user,
             targetUser,
-            lembagaData
+            lembagaData,
+            daftarAnggotaLembaga: anggotas
         });
     } catch (err) {
         console.error('Error halaman edit pengurus:', err);
@@ -1453,13 +1544,29 @@ router.post('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =
             }
         }
 
-        const lembagaAktifEdit = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi', 'nama'] });
+        const lembagaAktifEdit = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'] });
         let safeEditRole = role || targetUser.role;
         if (safeEditRole === 'wakil_bendahara' && !isLembagaLdii(lembagaAktifEdit)) {
             safeEditRole = 'pengurus_bidang';
         }
+        if (safeEditRole === 'korda' && Number(lembagaId) !== SENKOM_LEMBAGA_ID) {
+            safeEditRole = 'pengurus_bidang';
+        }
 
-        targetUser.nama_lengkap = nama_lengkap && nama_lengkap.trim() !== '' ? nama_lengkap.trim() : targetUser.nama_lengkap;
+        await ensureUserAnggotaColumn();
+        const namaEditInput = nama_lengkap && nama_lengkap.trim() !== '' ? nama_lengkap.trim() : targetUser.nama_lengkap;
+        let matchedAnggotaEdit = null;
+        if (req.body.anggotaId) {
+            const pEditId = parsePositiveInt(req.body.anggotaId);
+            if (pEditId) matchedAnggotaEdit = await Anggota.findOne({ where: { id: pEditId, lembagaId }, attributes: ['id', 'nama_lengkap'] });
+        }
+        if (!matchedAnggotaEdit) {
+            const allAEdit = await Anggota.findAll({ where: { lembagaId }, attributes: ['id', 'nama_lengkap'], raw: true });
+            const normEdit = namaEditInput.replace(/\s+/g, ' ').toLowerCase();
+            matchedAnggotaEdit = allAEdit.find(a => String(a.nama_lengkap || '').replace(/\s+/g, ' ').trim().toLowerCase() === normEdit) || null;
+        }
+        targetUser.anggotaId = matchedAnggotaEdit ? matchedAnggotaEdit.id : null;
+        targetUser.nama_lengkap = matchedAnggotaEdit ? matchedAnggotaEdit.nama_lengkap.trim() : namaEditInput;
         targetUser.role = safeEditRole;
         targetUser.jabatan = jabatan ? jabatan.trim() : targetUser.jabatan;
         targetUser.id_bidang = validBidangId;
@@ -4413,6 +4520,26 @@ router.post('/setoran-daerah/:id/void', ensureSetoranDaerahContext, async (req, 
 // =========================================================================
 // MODUL DAFTAR ANGGOTA (TERPUSAT DI ADMIN & SEKRETARIS, ISOLASI PER BIDANG)
 // =========================================================================
+let anggotaStatusColReady = false;
+async function ensureAnggotaStatusColumn() {
+  if (anggotaStatusColReady || !Anggota) return;
+  try {
+    const qi = Anggota.sequelize ? Anggota.sequelize.getQueryInterface() : null;
+    if (!qi) return;
+    const cols = await qi.describeTable("Anggotas");
+    if (!cols.status_aktif) {
+      await qi.addColumn("Anggotas", "status_aktif", {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true
+      });
+    }
+    anggotaStatusColReady = true;
+  } catch (e) {
+    console.warn("Info kolom status_aktif Anggotas:", e.message);
+  }
+}
+
 let anggotaTableReady = false;
 async function ensureAnggotaTable() {
   if (anggotaTableReady || !Anggota) return;
@@ -4439,9 +4566,42 @@ async function ensureAnggotaTable() {
   anggotaTableReady = true;
 }
 
+const SENKOM_LEMBAGA_ID = 4;
+
 function isSenkomLembaga(lembaga) {
-  const nama = String((lembaga && (lembaga.nama_organisasi || lembaga.nama)) || '').trim().toLowerCase();
-  return nama.includes('senkom');
+  const idVal = typeof lembaga === "number" || typeof lembaga === "string"
+    ? Number(lembaga)
+    : Number(lembaga && lembaga.id);
+  return idVal === SENKOM_LEMBAGA_ID;
+}
+
+function isKordaUser(user, lembagaId) {
+  if (!user || Number(lembagaId) !== SENKOM_LEMBAGA_ID) return false;
+  const role = String(user.role || "").trim().toLowerCase();
+  const jabatan = String(user.jabatan || "").trim().toLowerCase();
+  return role === "korda" || jabatan.includes("korda") || jabatan.includes("koordinator daerah");
+}
+
+function resolveWilayahKordaUser(user) {
+  if (!user) return "";
+  const candidates = [
+    user.wilayah_korda,
+    user.korda,
+    user.jabatan,
+    user.nama_lengkap,
+    user.username
+  ].map(v => String(v || "").trim().toUpperCase()).filter(Boolean);
+
+  for (const raw of candidates) {
+    for (const opt of DAERAH_STANDAR_OPTIONS) {
+      const escaped = opt.split("").map(ch => ("[.*+?^$()|[]-".includes(ch) ? "\\" + ch : ch)).join("");
+      const re = new RegExp("(^|[^A-Z0-9])" + escaped + "([^A-Z0-9]|$)");
+      if (re.test(raw)) return opt;
+    }
+    const matchKorda = raw.match(/KORDA\s+([A-Z0-9_-]+)/);
+    if (matchKorda && matchKorda[1]) return matchKorda[1].trim();
+  }
+  return "";
 }
 
 function isLdiiLembaga(lembaga) {
@@ -4898,7 +5058,13 @@ router.get('/anggota', isLoggedIn, async (req, res) => {
 
     const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
     const baseWhere = { lembagaId };
-    if (access.lockedBidangId !== null) {
+    const kordaMode = isKordaUser(user, lembagaId);
+    const wilayahKordaAktif = kordaMode ? resolveWilayahKordaUser(user) : "";
+    if (kordaMode) {
+      if (wilayahKordaAktif) {
+        baseWhere.korda = wilayahKordaAktif;
+      }
+    } else if (access.lockedBidangId !== null) {
       baseWhere.bidangId = access.lockedBidangId;
     }
 
@@ -4947,6 +5113,7 @@ router.get('/anggota', isLoggedIn, async (req, res) => {
         { jabatan: { [Op.iLike]: `%${qFilter}%` } },
         { no_hp: { [Op.iLike]: `%${qFilter}%` } },
         { no_anggota: { [Op.iLike]: `%${qFilter}%` } },
+          { no_kta: { [Op.iLike]: `%${qFilter}%` } },
         { alamat: { [Op.iLike]: `%${qFilter}%` } }
       ];
       if (isSenkom) {
@@ -5303,10 +5470,14 @@ router.post('/anggota/edit/:id', isLoggedIn, (req, res) => {
 router.post('/anggota/hapus/:id', isLoggedIn, async (req, res) => {
   try {
     await ensureAnggotaTable();
+    await ensureAnggotaStatusColumn();
     const user = req.session.user;
     const lembagaId = getActiveLembagaId(user);
     const access = resolveAnggotaAccess(user);
     const anggotaId = parsePositiveInt(req.params.id);
+    const roleLower = String((user && user.role) || "").toLowerCase();
+    const isKordaUser = roleLower === "korda";
+    const canPermanentDelete = Boolean(access && access.isCentral) && !isKordaUser;
 
     if (!lembagaId || !anggotaId || access.isReadOnly || access.lockedBidangId === -1) {
       req.session.error_msg = 'Akses ditolak.';
@@ -5325,13 +5496,24 @@ router.post('/anggota/hapus/:id', isLoggedIn, async (req, res) => {
     }
 
     const nama = item.nama_lengkap;
+    if (isKordaUser) {
+      await item.update({ status_aktif: false });
+      req.session.success_msg = `Data anggota "${nama}" berhasil dinonaktifkan.`;
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
+    if (!canPermanentDelete) {
+      req.session.error_msg = 'Penghapusan permanen hanya diizinkan untuk Admin Lembaga atau Sekretaris.';
+      return res.redirect('/lembaga-admin/anggota');
+    }
+
     if (item.foto) hapusFileFotoAnggota(item.foto);
     await item.destroy();
-    req.session.success_msg = `Data anggota "${nama}" berhasil dihapus.`;
+    req.session.success_msg = `Data anggota "${nama}" berhasil dihapus permanen.`;
     return res.redirect('/lembaga-admin/anggota');
   } catch (err) {
     console.error('Error POST /lembaga-admin/anggota/hapus:', err);
-    req.session.error_msg = 'Gagal menghapus data anggota: ' + err.message;
+    req.session.error_msg = 'Gagal memproses data anggota: ' + err.message;
     return res.redirect('/lembaga-admin/anggota');
   }
 });
@@ -5343,7 +5525,10 @@ router.post('/anggota/bulk-action', isLoggedIn, async (req, res) => {
     const lembagaId = getActiveLembagaId(user);
     const access = resolveAnggotaAccess(user);
 
-    if (!lembagaId || !access.isCentral) {
+    await ensureAnggotaStatusColumn();
+    const roleLowerBulk = String((user && user.role) || "").toLowerCase();
+    const isKordaBulk = roleLowerBulk === "korda";
+    if (!lembagaId || (!access.isCentral && !isKordaBulk)) {
       req.session.error_msg = 'Akses ditolak. Pengelolaan kesatuan PC & PAC hanya tersedia untuk Admin dan Sekretaris.';
       return res.redirect('/lembaga-admin/anggota');
     }
@@ -6520,7 +6705,13 @@ router.get('/anggota/smartcard', isLoggedIn, async (req, res) => {
 
     const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
     const baseWhere = { lembagaId };
-    if (access.lockedBidangId !== null) {
+    const kordaMode = isKordaUser(user, lembagaId);
+    const wilayahKordaAktif = kordaMode ? resolveWilayahKordaUser(user) : "";
+    if (kordaMode) {
+      if (wilayahKordaAktif) {
+        baseWhere.korda = wilayahKordaAktif;
+      }
+    } else if (access.lockedBidangId !== null) {
       baseWhere.bidangId = access.lockedBidangId;
     }
 
@@ -7793,7 +7984,13 @@ router.get('/anggota/cetak-daftar-hadir', isLoggedIn, async (req, res) => {
     }
 
     const baseWhere = { lembagaId };
-    if (access.lockedBidangId !== null) {
+    const kordaMode = isKordaUser(user, lembagaId);
+    const wilayahKordaAktif = kordaMode ? resolveWilayahKordaUser(user) : "";
+    if (kordaMode) {
+      if (wilayahKordaAktif) {
+        baseWhere.korda = wilayahKordaAktif;
+      }
+    } else if (access.lockedBidangId !== null) {
       baseWhere.bidangId = access.lockedBidangId;
     }
 
