@@ -400,3 +400,103 @@
         });
     });
 </script>
+
+
+<!-- Kontrol Sembunyikan / Tampilkan Sidebar (Mode Presentasi) -->
+<button type="button" id="btnRestoreSidebarFloating" onclick="togglePresentationSidebar(false)" title="Tampilkan Menu Sidebar" style="display:none; position:fixed; top:14px; left:14px; z-index:2000;">
+    <i class="fas fa-bars me-1"></i> Tampilkan Menu
+</button>
+
+<style id="presentationSidebarStyle">
+  #btnRestoreSidebarFloating {
+    display: none;
+  }
+  body.sidebar-hidden .sidebar-responsive {
+    display: none !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+  body.sidebar-hidden > .d-flex {
+    padding-left: 0 !important;
+  }
+  body.sidebar-hidden #btnRestoreSidebarFloating {
+    display: inline-flex !important;
+    align-items: center;
+    background-color: #0d6efd;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+  }
+</style>
+
+<script id="sidebar-presentation-toggle">
+  (function() {
+    const STORAGE_KEY = "app_proker_sidebar_hidden_v1";
+
+    function applySidebarState(hidden) {
+      if (hidden) {
+        document.body.classList.add("sidebar-hidden");
+      } else {
+        document.body.classList.remove("sidebar-hidden");
+      }
+      document.querySelectorAll("[data-role='toggle-sidebar-label']").forEach(function(el) {
+        el.textContent = hidden ? "Tampilkan Menu" : "Sembunyikan Menu";
+      });
+    }
+
+    window.togglePresentationSidebar = function(forceState) {
+      const isHidden = document.body.classList.contains("sidebar-hidden");
+      const nextState = typeof forceState === "boolean" ? forceState : !isHidden;
+      try {
+        sessionStorage.setItem(STORAGE_KEY, nextState ? "1" : "0");
+      } catch (_) {}
+      applySidebarState(nextState);
+    };
+
+    // Tambahkan tombol sembunyikan di bagian atas sidebar jika belum ada
+    function injectSidebarHideButton() {
+      const sb = document.querySelector(".sidebar-responsive");
+      if (!sb || sb.querySelector("#btnHideSidebarInside")) return;
+      const topLink = sb.querySelector("a[href='/']");
+      if (topLink && topLink.parentElement) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = "btnHideSidebarInside";
+        btn.title = "Sembunyikan Sidebar untuk Presentasi (Alt+S / F9)";
+        btn.className = "btn btn-sm btn-outline-light ms-auto py-0 px-2";
+        btn.style.lineHeight = "1.4";
+        btn.innerHTML = '<i class="fas fa-eye-slash"></i>';
+        btn.addEventListener("click", function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          window.togglePresentationSidebar(true);
+        });
+        topLink.classList.add("w-100");
+        topLink.appendChild(btn);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+      injectSidebarHideButton();
+      let saved = false;
+      try {
+        saved = sessionStorage.getItem(STORAGE_KEY) === "1";
+      } catch (_) {}
+      applySidebarState(saved);
+    });
+
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "F9" || (e.altKey && String(e.key || "").toLowerCase() === "s")) {
+        e.preventDefault();
+        window.togglePresentationSidebar();
+      }
+    });
+  })();
+</script>
