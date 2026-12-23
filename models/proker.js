@@ -1,6 +1,19 @@
 'use strict';
 const { Model } = require('sequelize');
 
+
+function getPrioritasBidangProker(nama) {
+  const n = String(nama || '').trim().toLowerCase();
+  if (!n) return 999;
+  if (n === 'ketua' || (n.includes('ketua') && !n.includes('wakil'))) return 10;
+  if (n.includes('wakil') && n.includes('ketua')) return 15;
+  if (n === 'sekretaris' || (n.includes('sekretaris') && !n.includes('wakil'))) return 20;
+  if (n.includes('wakil') && n.includes('sekretaris')) return 25;
+  if (n === 'bendahara' || (n.includes('bendahara') && !n.includes('wakil'))) return 30;
+  if (n.includes('wakil') && n.includes('bendahara')) return 35;
+  return 50;
+}
+
 module.exports = (sequelize, DataTypes) => {
   class Proker extends Model {
     static associate(models) {
@@ -41,6 +54,25 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'Proker',
+    hooks: {
+      afterFind: (result) => {
+        if (!Array.isArray(result) || result.length <= 1) return;
+        if (!result.some(item => item && item.Bidang && typeof item.Bidang.nama_bidang === 'string')) return;
+        result.sort((a, b) => {
+          const namaA = (a && a.Bidang && a.Bidang.nama_bidang) || '';
+          const namaB = (b && b.Bidang && b.Bidang.nama_bidang) || '';
+          const pa = getPrioritasBidangProker(namaA);
+          const pb = getPrioritasBidangProker(namaB);
+          if (pa !== pb) return pa - pb;
+          const cmp = namaA.trim().toLowerCase().localeCompare(namaB.trim().toLowerCase(), 'id');
+          if (cmp !== 0) return cmp;
+          const bidA = Number(a && a.bidangId) || 0;
+          const bidB = Number(b && b.bidangId) || 0;
+          if (bidA !== bidB) return bidA - bidB;
+          return (Number(a && a.id) || 0) - (Number(b && b.id) || 0);
+        });
+      }
+    }
   });
   return Proker;
 };

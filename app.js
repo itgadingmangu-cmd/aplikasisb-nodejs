@@ -825,6 +825,20 @@ app.post('/siklus-ta/toggle-lock/:tahun', isAuthenticated, isSuperAdmin, async (
         req.session.success_msg = sedangTerkunci
             ? `Kunci Pemorsian & RAB Tahun ${tahunStr} berhasil DIBUKA kembali.`
             : `Pemorsian & RAB Tahun ${tahunStr} resmi DIKUNCI. Penambahan program baru otomatis menjadi Insidentil.`;
+        // /* NOTIF_LOCK_TAHUN */ Broadcast ke semua lembaga saat tahun resmi dikunci/disahkan
+        if (!sedangTerkunci) {
+            const { kirimNotif } = require('./utils/notifikasiHelper');
+            kirimNotif({
+                lembagaId: null,
+                targetRoles: ['semua'],
+                excludeUserId: req.session.user ? req.session.user.id : null,
+                judul: `Proker & RAB TA ${tahunStr} Resmi Disahkan`,
+                pesan: `Anggaran & Program Kerja Tahun ${tahunStr} telah dikunci/disahkan oleh Pimpinan Pusat. Bidang kini dapat mulai mengajukan proposal kegiatan.`,
+                link_url: '/lembaga-admin/proker',
+                kategori: 'proker',
+                tahun: Number(tahunStr)
+            });
+        }
         return res.redirect(req.get('Referer') || '/');
     } catch (err) {
         console.error('Error toggle-lock tahun:', err);
@@ -1199,6 +1213,7 @@ app.all('/api/presensi/nfc-tap', async (req, res) => {
 
 // --- DAFTARKAN RUTE MODUL APLIKASI ---
 app.use('/proker', isAuthenticated, prokerRoutes);
+app.use('/api/notifikasi', require('./routes/notifikasi'));
 app.use('/lembaga-admin', isAuthenticated, lembagaAdminRoutes);
 app.use('/superadmin', isAuthenticated, isSuperAdmin, superadminRoutes);
 
@@ -1387,7 +1402,8 @@ if (shouldSync || shouldAlter) {
     sequelize.sync(shouldAlter ? { alter: true } : undefined)
         .then(async () => {
             console.log(`Database & tabel siap (alter: ${shouldAlter}).`);
-            await createSuperUser();
+            await require('./models').Notifikasi.sync().catch(e => console.error('Sync Notifikasi:', e.message));
+    createSuperUser();
             await seedInitialLembaga();
         })
         .catch(err => {

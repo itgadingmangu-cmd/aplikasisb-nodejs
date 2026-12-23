@@ -1,3 +1,4 @@
+const { kirimNotif } = require('../utils/notifikasiHelper');
 'use strict';
 const models = require('../models');
 const { Proposal, RealisasiLpj, Proker, Bidang, Lembaga, Pengaturan } = models;
@@ -659,6 +660,20 @@ const realisasiLpjController = {
                 });
             }
 
+            // /* NOTIF_UPLOAD_LPJ */
+            const prokerLpj = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'tahun'] });
+            const namaProgLpj = (prokerLpj && prokerLpj.nama_program) || 'Program Kerja';
+            kirimNotif({
+                lembagaId: proposal.lembagaId,
+                targetRoles: ['bendahara', 'ketua'],
+                excludeUserId: req.session.user ? req.session.user.id : null,
+                judul: 'LPJ Baru Menunggu Review',
+                pesan: `Bukti nota & LPJ untuk kegiatan "${namaProgLpj}" telah diunggah dan siap direview.`,
+                link_url: `/lembaga-admin/proker/proposal/lpj/${proposalId}`,
+                kategori: 'lpj',
+                tahun: (prokerLpj && prokerLpj.tahun) || new Date().getFullYear()
+            });
+
             req.session.success_msg = 'Laporan Pertanggungjawaban (LPJ) berhasil disimpan dan dikirim untuk direview!';
             return res.redirect(`/lembaga-admin/proker/proposal/lpj/${proposalId}`);
         } catch (error) {
@@ -732,6 +747,23 @@ const realisasiLpjController = {
 
             const { user } = resolveUserContext(req);
             const namaReviewer = (user && (user.nama_lengkap || user.jabatan)) || 'Pemeriksa';
+
+            // /* NOTIF_REVIEW_LPJ */
+            const prokerRevLpj = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'bidangId', 'tahun'] });
+            const namaProgRevLpj = (prokerRevLpj && prokerRevLpj.nama_program) || 'Program Kerja';
+            kirimNotif({
+                lembagaId: proposal.lembagaId,
+                bidangId: prokerRevLpj ? prokerRevLpj.bidangId : null,
+                userIds: proposal.userId ? [proposal.userId] : [],
+                excludeUserId: user ? user.id : null,
+                judul: nextStatus === 'Disetujui' ? 'LPJ Disetujui' : 'LPJ Perlu Revisi',
+                pesan: nextStatus === 'Disetujui'
+                    ? `LPJ kegiatan "${namaProgRevLpj}" telah disetujui oleh ${namaReviewer}. Proses selesai.`
+                    : `LPJ kegiatan "${namaProgRevLpj}" perlu revisi dari ${namaReviewer}. Catatan: ${catatan || '-'}`,
+                link_url: `/lembaga-admin/proker/proposal/lpj/${proposalId}`,
+                kategori: 'lpj',
+                tahun: (prokerRevLpj && prokerRevLpj.tahun) || new Date().getFullYear()
+            });
 
             req.session.success_msg = nextStatus === 'Disetujui'
                 ? `LPJ berhasil Disetujui oleh ${namaReviewer}. Proses LPJ telah selesai.`

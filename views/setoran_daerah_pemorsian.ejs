@@ -19,32 +19,23 @@
 </style>
 <!-- PEMORSIAN_RINCIAN_BOX_ZOOM -->
 <style>
-  .rincian-dasar-pemorsian,
-  .rincian-dasar-pemorsian *,
-  div:has(> #rincianSaldoLaluLabel),
-  div:has(#rincianSaldoLaluLabel):has(#rincianGabunganLabel) {
-    font-size: 1.25rem !important;
-    line-height: 1.5 !important;
+  .rincian-dasar-pemorsian {
+    font-size: 1.15rem !important;
+    line-height: 1.55 !important;
   }
-  div:has(#rincianSaldoLaluLabel) .fw-semibold,
-  div:has(#rincianSaldoLaluLabel) .text-muted,
-  div:has(#rincianSaldoLaluLabel) strong,
-  div:has(#rincianSaldoLaluLabel) span {
+  .rincian-dasar-pemorsian h6,
+  .rincian-dasar-pemorsian .fw-bold:first-child {
     font-size: 1.25rem !important;
   }
-  div:has(#rincianSaldoLaluLabel) h6,
-  div:has(#rincianSaldoLaluLabel) .card-title,
-  div:has(#rincianSaldoLaluLabel) > div:first-child {
-    font-size: 1.35rem !important;
-    font-weight: 700 !important;
+  .rincian-dasar-pemorsian .d-flex,
+  .rincian-dasar-pemorsian .d-flex span,
+  .rincian-dasar-pemorsian .d-flex strong {
+    font-size: 1.2rem !important;
   }
-  #rincianSaldoLaluLabel {
-    font-size: 1.35rem !important;
-    font-weight: 700 !important;
-  }
-  #rincianGabunganLabel {
-    font-size: 1.9rem !important;
-    font-weight: 700 !important;
+  .rincian-dasar-pemorsian #rincianGabunganLabel,
+  .rincian-dasar-pemorsian .fs-5,
+  .rincian-dasar-pemorsian .fs-4 {
+    font-size: 1.55rem !important;
   }
 </style>
 
@@ -68,6 +59,14 @@
     font-size: 1.65rem !important;
     font-weight: 700 !important;
     line-height: 1.2 !important;
+  }
+</style>
+
+<!-- UNIFY_DASHBOARD_FONT -->
+<style>
+  body {
+    background-color: #f4f7f6;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   }
 </style>
 </head>
@@ -255,7 +254,7 @@
                 </div>
               </div>
               <div class="col-md-6">
-                <div class="p-3 rounded border bg-light small">
+                <div class="p-3 rounded border bg-light small rincian-dasar-pemorsian">
                   <div class="fw-bold text-dark mb-2"><i class="fas fa-calculator text-primary me-1"></i> Rincian Dasar Pemorsian (Langkah 1–3)</div>
                   <div class="d-flex justify-content-between mb-1">
                     <span class="text-muted">Total RAB Lembaga Terpilih:</span>
@@ -577,6 +576,7 @@
       }
 
       function hitungOtomatis(skipPersenIdx = -1) {
+        window.hitungOtomatisPemorsian = hitungOtomatis;
         const totalAcuan = parseAngka(totalInput && totalInput.value);
         let sumWilayah = 0;
         let sumPersen = 0;
@@ -956,6 +956,10 @@
         const rincianRab = document.getElementById("rincianGabunganLabel");
         if (rincianRab) {
           rincianRab.textContent = "Rp " + formatted;
+        }
+        // /* SYNC_LANGKAH_4_TARGET */ Sinkronkan Target Pemorsian, Selisih, & Persentase di Langkah 4
+        if (typeof window.hitungOtomatisPemorsian === "function") {
+          window.hitungOtomatisPemorsian();
         }
       }
     

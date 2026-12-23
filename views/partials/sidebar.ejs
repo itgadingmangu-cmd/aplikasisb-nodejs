@@ -514,3 +514,95 @@
     }
   }
 </style>
+
+
+<!-- WIDGET LONCENG NOTIFIKASI TERPUSAT -->
+<% if (typeof userSession !== 'undefined' && userSession) { %>
+<div id="notifBellWidget" class="no-print" style="position: fixed; bottom: 22px; right: 24px; z-index: 1080;">
+  <div class="dropup">
+    <button class="btn btn-primary rounded-circle shadow-lg position-relative d-flex align-items-center justify-content-center"
+            type="button" id="btnNotifBell" data-bs-toggle="dropdown" aria-expanded="false"
+            style="width: 52px; height: 52px;" title="Notifikasi Sistem">
+      <i class="fas fa-bell fa-lg"></i>
+      <span id="notifBadgeCount" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 11px;">0</span>
+    </button>
+    <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 p-0 overflow-hidden"
+         style="width: 350px; max-width: 92vw;" aria-labelledby="btnNotifBell">
+      <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-primary text-white">
+        <span class="fw-bold small"><i class="fas fa-bell me-1"></i> Notifikasi Terbaru</span>
+        <button type="button" id="btnMarkAllRead" class="btn btn-sm btn-light py-0 px-2" style="font-size: 11px;">Tandai Semua Dibaca</button>
+      </div>
+      <div id="notifListContainer" style="max-height: 360px; overflow-y: auto;">
+        <div class="text-center py-4 text-muted small">Memuat notifikasi...</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function() {
+  const badge = document.getElementById('notifBadgeCount');
+  const listEl = document.getElementById('notifListContainer');
+  const btnAll = document.getElementById('btnMarkAllRead');
+  if (!badge || !listEl) return;
+
+  function formatWaktu(iso) {
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ' ' +
+             d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    } catch { return ''; }
+  }
+
+  async function loadNotif() {
+    try {
+      const res = await fetch('/api/notifikasi');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.ok) return;
+
+      if (data.unreadCount > 0) {
+        badge.textContent = data.unreadCount > 99 ? '99+' : data.unreadCount;
+        badge.classList.remove('d-none');
+      } else {
+        badge.classList.add('d-none');
+      }
+
+      if (!data.items || data.items.length === 0) {
+        listEl.innerHTML = '<div class="text-center py-4 text-muted small"><i class="fas fa-check-circle text-success mb-1 d-block"></i>Belum ada notifikasi baru.</div>';
+        return;
+      }
+
+      listEl.innerHTML = data.items.map(n => `
+        <a href="${n.link_url || '#'}" data-id="${n.id}" class="notif-item d-block text-decoration-none px-3 py-2 border-bottom ${n.is_read ? 'bg-white text-muted' : 'bg-primary bg-opacity-10 text-dark'}">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <strong class="small ${n.is_read ? 'fw-semibold' : 'fw-bold text-primary'}">${n.judul}</strong>
+            <span class="text-muted flex-shrink-0" style="font-size: 10px;">${formatWaktu(n.createdAt)}</span>
+          </div>
+          <div class="small mt-1" style="font-size: 12px; line-height: 1.35;">${n.pesan}</div>
+        </a>
+      `).join('');
+    } catch (e) {}
+  }
+
+  listEl.addEventListener('click', function(e) {
+    const item = e.target.closest('.notif-item');
+    if (!item) return;
+    const id = item.getAttribute('data-id');
+    if (id) {
+      fetch('/api/notifikasi/baca/' + id, { method: 'POST', keepalive: true }).catch(() => {});
+    }
+  });
+
+  if (btnAll) {
+    btnAll.addEventListener('click', async function(e) {
+      e.stopPropagation();
+      await fetch('/api/notifikasi/baca-semua', { method: 'POST' });
+      loadNotif();
+    });
+  }
+
+  loadNotif();
+  setInterval(loadNotif, 60000);
+})();
+</script>
+<% } %>
