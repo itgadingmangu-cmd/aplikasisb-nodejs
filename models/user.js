@@ -47,6 +47,10 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: true
+    },
+    no_wa: {
+      type: DataTypes.STRING(30),
+      allowNull: true
     }
   }, {
     sequelize,

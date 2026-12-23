@@ -125,8 +125,44 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     sequelize,
     modelName: 'Anggota',
-    tableName: 'Anggotas'
+    tableName: 'Anggotas',
+    hooks: {
+      async afterCreate(anggota) {
+        await Anggota.syncNoWaToUser(anggota);
+      },
+      async afterUpdate(anggota) {
+        await Anggota.syncNoWaToUser(anggota);
+      }
+    }
   });
+
+  Anggota.syncNoWaToUser = async function(anggota) {
+    try {
+      if (!anggota || !anggota.lembagaId) return;
+      const hp = anggota.no_hp ? String(anggota.no_hp).trim() : '';
+      if (!hp) return;
+      const User = sequelize.models.User;
+      if (!User) return;
+
+      const users = await User.findAll({
+        where: { lembagaId: anggota.lembagaId }
+      });
+
+      const targetNama = String(anggota.nama_lengkap || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      for (const u of users) {
+        const uNama = String(u.nama_lengkap || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const isMatch = (u.anggotaId && Number(u.anggotaId) === Number(anggota.id)) || (targetNama && uNama === targetNama);
+        if (isMatch) {
+          let changed = false;
+          if (!u.anggotaId) { u.anggotaId = anggota.id; changed = true; }
+          if (u.no_wa !== hp) { u.no_wa = hp; changed = true; }
+          if (changed) await u.save();
+        }
+      }
+    } catch (err) {
+      console.error('[Anggota.syncNoWaToUser] Error:', err.message);
+    }
+  };
 
   return Anggota;
 };

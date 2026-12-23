@@ -1402,7 +1402,8 @@ if (shouldSync || shouldAlter) {
     sequelize.sync(shouldAlter ? { alter: true } : undefined)
         .then(async () => {
             console.log(`Database & tabel siap (alter: ${shouldAlter}).`);
-            await require('./models').Notifikasi.sync().catch(e => console.error('Sync Notifikasi:', e.message));
+            await require('./models').sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS no_wa VARCHAR(30);').catch(e => console.error('Alter Users no_wa:', e.message));
+    require('./models').Notifikasi.sync().catch(e => console.error('Sync Notifikasi:', e.message));
     createSuperUser();
             await seedInitialLembaga();
         })

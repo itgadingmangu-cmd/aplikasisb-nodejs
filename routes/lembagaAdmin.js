@@ -1383,7 +1383,7 @@ router.get('/pengurus', isLoggedIn, isAdminLembaga, async (req, res) => {
 
 router.post('/pengurus/tambah', isLoggedIn, isAdminLembaga, async (req, res) => {
     try {
-        const { nama_lengkap, username, password, role, jabatan, id_bidang } = req.body;
+        const { nama_lengkap, username, password, role, jabatan, id_bidang, no_wa } = req.body;
         const lembagaId = getActiveLembagaId(req.session.user);
 
         if (!nama_lengkap || !username || !password || nama_lengkap.trim() === '' || username.trim() === '' || password.trim() === '') {
@@ -1426,10 +1426,10 @@ router.post('/pengurus/tambah', isLoggedIn, isAdminLembaga, async (req, res) => 
         let matchedAnggotaAdd = null;
         if (req.body.anggotaId) {
             const pId = parsePositiveInt(req.body.anggotaId);
-            if (pId) matchedAnggotaAdd = await Anggota.findOne({ where: { id: pId, lembagaId }, attributes: ['id', 'nama_lengkap'] });
+            if (pId) matchedAnggotaAdd = await Anggota.findOne({ where: { id: pId, lembagaId }, attributes: ['id', 'nama_lengkap', 'no_hp'] });
         }
         if (!matchedAnggotaAdd) {
-            const allA = await Anggota.findAll({ where: { lembagaId }, attributes: ['id', 'nama_lengkap'], raw: true });
+            const allA = await Anggota.findAll({ where: { lembagaId }, attributes: ['id', 'nama_lengkap', 'no_hp'], raw: true });
             const targetNorm = namaBersih.replace(/\s+/g, ' ').toLowerCase();
             matchedAnggotaAdd = allA.find(a => String(a.nama_lengkap || '').replace(/\s+/g, ' ').trim().toLowerCase() === targetNorm) || null;
         }
@@ -1442,6 +1442,7 @@ router.post('/pengurus/tambah', isLoggedIn, isAdminLembaga, async (req, res) => 
             jabatan: jabatan ? jabatan.trim() : null,
             id_bidang: validBidangId,
             anggotaId: matchedAnggotaAdd ? matchedAnggotaAdd.id : null,
+            no_wa: (no_wa && String(no_wa).trim() !== '') ? String(no_wa).trim() : (matchedAnggotaAdd && matchedAnggotaAdd.no_hp ? String(matchedAnggotaAdd.no_hp).trim() : null),
             lembagaId
         });
 
@@ -1509,7 +1510,7 @@ router.post('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =
     try {
         const userId = parsePositiveInt(req.params.id);
         const lembagaId = getActiveLembagaId(req.session.user);
-        const { nama_lengkap, username, password, role, jabatan, id_bidang } = req.body;
+        const { nama_lengkap, username, password, role, jabatan, id_bidang, no_wa } = req.body;
 
         if (!userId || !lembagaId) {
             return res.redirect('/lembaga-admin/pengurus');
@@ -1562,10 +1563,10 @@ router.post('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =
         let matchedAnggotaEdit = null;
         if (req.body.anggotaId) {
             const pEditId = parsePositiveInt(req.body.anggotaId);
-            if (pEditId) matchedAnggotaEdit = await Anggota.findOne({ where: { id: pEditId, lembagaId }, attributes: ['id', 'nama_lengkap'] });
+            if (pEditId) matchedAnggotaEdit = await Anggota.findOne({ where: { id: pEditId, lembagaId }, attributes: ['id', 'nama_lengkap', 'no_hp'] });
         }
         if (!matchedAnggotaEdit) {
-            const allAEdit = await Anggota.findAll({ where: { lembagaId }, attributes: ['id', 'nama_lengkap'], raw: true });
+            const allAEdit = await Anggota.findAll({ where: { lembagaId }, attributes: ['id', 'nama_lengkap', 'no_hp'], raw: true });
             const normEdit = namaEditInput.replace(/\s+/g, ' ').toLowerCase();
             matchedAnggotaEdit = allAEdit.find(a => String(a.nama_lengkap || '').replace(/\s+/g, ' ').trim().toLowerCase() === normEdit) || null;
         }
@@ -1574,6 +1575,7 @@ router.post('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =
         targetUser.role = safeEditRole;
         targetUser.jabatan = jabatan ? jabatan.trim() : targetUser.jabatan;
         targetUser.id_bidang = validBidangId;
+        targetUser.no_wa = (no_wa && String(no_wa).trim() !== '') ? String(no_wa).trim() : (matchedAnggotaEdit && matchedAnggotaEdit.no_hp ? String(matchedAnggotaEdit.no_hp).trim() : null);
 
         if (password && password.trim() !== '') {
             targetUser.password = bcrypt.hashSync(password.trim(), 10);

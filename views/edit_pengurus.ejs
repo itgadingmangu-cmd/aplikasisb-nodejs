@@ -52,6 +52,10 @@
                                     <input type="text" class="form-control" name="username" value="<%= targetUser.username %>" required>
                                 </div>
                                 <div class="mb-3">
+                                    <label class="form-label fw-semibold">No. WhatsApp <small class="text-muted fw-normal">(Opsional, untuk notifikasi WA)</small></label>
+                                    <input type="text" class="form-control" name="no_wa" value="<%= targetUser.no_wa || '' %>" placeholder="Contoh: 081234567890">
+                                </div>
+                                <div class="mb-3">
                                     <label class="form-label fw-bold small">Password Baru <span class="text-muted fw-normal">(Kosongkan jika tidak diubah)</span></label>
                                     <input type="password" class="form-control" name="password" placeholder="******">
                                 </div>
