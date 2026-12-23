@@ -1,6 +1,6 @@
 <% const _isKordaRole = (typeof userSession !== 'undefined' && userSession && String(userSession.role || '').toLowerCase() === 'korda'); %>
 <!-- Sidebar Responsif Global (Otomatis menyesuaikan laptop dan HP tanpa merusak fungsi) -->
-<div class="d-flex flex-column flex-shrink-0 p-3 text-white bg-primary sidebar-responsive" style="width: 280px; min-height: 100vh;">
+<div class="d-flex flex-column flex-shrink-0 p-3 text-white bg-primary sidebar-responsive" style="width: 230px; min-height: 100vh;">
 
     <!-- 1. NAMA & LOGO APLIKASI INDUK (GLOBAL) -->
     <a href="/" class="d-flex align-items-center mb-3 text-white text-decoration-none">
@@ -358,8 +358,8 @@
 <style>
     @media (min-width: 992px) {
         .sidebar-responsive {
-            width: 280px !important;
-            min-width: 280px !important;
+            width: 230px !important;
+            min-width: 230px !important;
             position: fixed !important;
             top: 0;
             left: 0;
@@ -368,7 +368,7 @@
             overflow-y: auto;
         }
         body > .d-flex {
-            padding-left: 280px;
+            padding-left: 230px;
         }
     }
     @media (max-width: 991.98px) {
@@ -500,3 +500,16 @@
     });
   })();
 </script>
+
+<!-- GLOBAL_COMPACT_SCALE_STYLE -->
+<style>
+  @media (min-width: 992px) {
+    html {
+      font-size: 13.5px !important;
+    }
+    .sidebar-responsive {
+      width: 230px !important;
+      min-width: 230px !important;
+    }
+  }
+</style>

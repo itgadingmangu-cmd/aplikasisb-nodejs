@@ -6,6 +6,70 @@
   <title><%= title || 'Pemorsian Awal Tahun - Setoran Daerah' %></title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+<!-- PEMORSIAN_AUTO_HIDE_STYLE -->
+<style>
+  body.pemorsian-mode-auto #totalManualRabFooter,
+  body.pemorsian-mode-auto .col-manual-pemorsian,
+  body.pemorsian-mode-auto [data-col-manual="1"] {
+    display: none !important;
+  }
+  body.pemorsian-mode-auto #tfootTotalLembaga td {
+    white-space: nowrap;
+  }
+</style>
+<!-- PEMORSIAN_RINCIAN_BOX_ZOOM -->
+<style>
+  .rincian-dasar-pemorsian,
+  .rincian-dasar-pemorsian *,
+  div:has(> #rincianSaldoLaluLabel),
+  div:has(#rincianSaldoLaluLabel):has(#rincianGabunganLabel) {
+    font-size: 1.25rem !important;
+    line-height: 1.5 !important;
+  }
+  div:has(#rincianSaldoLaluLabel) .fw-semibold,
+  div:has(#rincianSaldoLaluLabel) .text-muted,
+  div:has(#rincianSaldoLaluLabel) strong,
+  div:has(#rincianSaldoLaluLabel) span {
+    font-size: 1.25rem !important;
+  }
+  div:has(#rincianSaldoLaluLabel) h6,
+  div:has(#rincianSaldoLaluLabel) .card-title,
+  div:has(#rincianSaldoLaluLabel) > div:first-child {
+    font-size: 1.35rem !important;
+    font-weight: 700 !important;
+  }
+  #rincianSaldoLaluLabel {
+    font-size: 1.35rem !important;
+    font-weight: 700 !important;
+  }
+  #rincianGabunganLabel {
+    font-size: 1.9rem !important;
+    font-weight: 700 !important;
+  }
+</style>
+
+<!-- PEMORSIAN_STEP3_PRESENTATION_STYLE -->
+<style>
+  #saldoTahunLaluInput {
+    font-size: 1.25rem !important;
+    font-weight: 700 !important;
+  }
+  .rincian-dasar-pemorsian,
+  .rincian-dasar-pemorsian .d-flex,
+  .rincian-dasar-pemorsian span,
+  .rincian-dasar-pemorsian strong {
+    font-size: 1.15rem !important;
+  }
+  #rincianSaldoLaluLabel {
+    font-size: 1.2rem !important;
+    font-weight: 700 !important;
+  }
+  #rincianGabunganLabel {
+    font-size: 1.65rem !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+  }
+</style>
 </head>
 <body class="bg-light">
   <div class="d-flex">
@@ -97,7 +161,7 @@
               <small class="text-muted">Centang lembaga yang diikutkan pada pemorsian tahun <%= tahunDipilih %>, lalu lanjut ke <strong>Langkah 3</strong>.</small>
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap">
-              <span class="badge bg-info text-dark fs-6" id="totalRabTerpilihBadge">Total Auto RAB Lembaga: Rp <%= Number(totalRabEmpatLembaga || 0).toLocaleString('id-ID') %></span>
+              <span class="badge bg-info text-dark fs-6" id="totalRabTerpilihBadge">Total Auto RAB Lembaga: Rp <%= Number(typeof totalRabEmpatLembaga !== 'undefined' ? totalRabEmpatLembaga : 0).toLocaleString('id-ID') %></span>
               <span class="badge bg-success fs-6 d-none" id="totalManualLembagaBadge">Total Manual RAB Lembaga: Rp 0</span>
               <% if (canEditPorsi) { %>
                 <button type="button" class="btn btn-sm btn-outline-dark" id="btnFilterTerpilih">Hanya Tercentang</button>
@@ -137,7 +201,15 @@
                     </tr>
                   <% }); %>
                 </tbody>
-              </table>
+                <tfoot id="tfootTotalLembaga" class="table-light fw-bold" style="font-size: 1.3rem;">
+                  <tr>
+                    <td colspan="3" class="text-end py-3">TOTAL</td>
+                    <td class="text-end py-3" id="totalAutoRabFooter">Rp 0</td>
+                    <td class="text-end text-success py-3 d-none" id="totalManualRabFooter">Rp 0</td>
+                    <td class="text-end text-primary py-3" id="totalPersenManualFooter">100.00%</td>
+                  </tr>
+                </tfoot>
+                </table>
             </div>
 
             <div class="mt-3 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -154,7 +226,7 @@
         <div class="card border-0 shadow-sm mb-4">
           <div class="card-header bg-white py-3">
             <h5 class="mb-0"><span class="badge bg-primary me-2">Langkah 3</span> Saldo Tahun Lalu & Total Pemorsian Tahun <%= tahunDipilih %></h5>
-            <small class="text-muted">Isi Saldo Tahun Lalu (jika ada) agar otomatis ditambahkan ke Total RAB, lalu klik <strong>Simpan Langkah 1–3</strong> sebelum membagi ke 6 daerah.</small>
+            <small class="text-muted">Isi Saldo Tahun Lalu (jika ada) agar otomatis dikurangkan dari Total RAB, lalu klik <strong>Simpan Langkah 1–3</strong> sebelum membagi ke 6 daerah.</small>
           </div>
           <div class="card-body">
             <div class="row g-3 align-items-start">
@@ -164,13 +236,13 @@
                     <i class="fas fa-wallet me-1"></i> Saldo Tahun Lalu (Rp) <span class="text-muted fw-normal">(Opsional)</span>
                   </label>
                   <input type="text" inputmode="numeric" name="saldo_tahun_lalu" id="saldoTahunLaluInput" class="form-control fw-bold border-primary" value="<%= Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0).toLocaleString('id-ID') %>" <%= canEditPorsi ? '' : 'readonly' %>>
-                  <div class="form-text">Jika ada sisa saldo kas tahun lalu, nominal ini otomatis menambah total RAB sebelum dibagi ke 6 daerah.</div>
+                  <div class="form-text">Jika ada sisa saldo kas tahun lalu, nominal ini otomatis mengurangi total RAB sebelum dibagi ke 6 daerah.</div>
                 </div>
 
                 <div>
                   <label class="form-label fw-bold mb-1">Nominal Total Pemorsian Awal Tahun <%= tahunDipilih %> (Rp)</label>
                   <input type="text" inputmode="numeric" name="total_pemorsian" id="totalPemorsianInput" class="form-control form-control-lg fw-bold" value="<%= Number(totalPemorsian || 0).toLocaleString('id-ID') %>" <%= canEditPorsi ? '' : 'readonly' %>>
-                  <div class="form-text">Otomatis terisi dari (Total RAB + Saldo Tahun Lalu), atau dapat disesuaikan manual.</div>
+                  <div class="form-text">Otomatis terisi dari (Total RAB - Saldo Tahun Lalu), atau dapat disesuaikan manual.</div>
                 </div>
               </div>
               <div class="col-md-6">
@@ -178,15 +250,15 @@
                   <div class="fw-bold text-dark mb-2"><i class="fas fa-calculator text-primary me-1"></i> Rincian Dasar Pemorsian (Langkah 1–3)</div>
                   <div class="d-flex justify-content-between mb-1">
                     <span class="text-muted">Total RAB Lembaga Terpilih:</span>
-                    <strong id="rincianRabLabel">Rp <%= Number(totalRabEmpatLembaga || 0).toLocaleString('id-ID') %></strong>
+                    <strong id="rincianRabLabel">Rp <%= Number(typeof totalRabEmpatLembaga !== 'undefined' ? totalRabEmpatLembaga : 0).toLocaleString('id-ID') %></strong>
                   </div>
                   <div class="d-flex justify-content-between mb-1">
-                    <span class="text-muted">Saldo Tahun Lalu (+):</span>
+                    <span class="text-muted">Saldo Tahun Lalu (-):</span>
                     <strong class="text-primary" id="rincianSaldoLaluLabel">Rp <%= Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0).toLocaleString('id-ID') %></strong>
                   </div>
                   <div class="d-flex justify-content-between border-top pt-2 mt-2 fs-6">
-                    <span class="fw-semibold">Total RAB + Saldo Tahun Lalu:</span>
-                    <strong class="text-success" id="rincianGabunganLabel">Rp <%= Number((Number(totalRabEmpatLembaga || 0) + Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0))).toLocaleString('id-ID') %></strong>
+                    <span class="fw-semibold">Total RAB - Saldo Tahun Lalu:</span>
+                    <strong class="text-success" id="rincianGabunganLabel" style="font-size: 1.45rem;">Rp <%= Math.max(0, Number(typeof totalRabEmpatLembaga !== 'undefined' ? totalRabEmpatLembaga : 0) - Number(typeof saldoTahunLalu !== 'undefined' ? saldoTahunLalu : 0)).toLocaleString('id-ID') %></strong>
                   </div>
                 </div>
               </div>
@@ -376,7 +448,7 @@
       function updateRincianGabungan(nilaiRab) {
         const rab = Math.round(Math.max(0, Number(nilaiRab) || 0));
         const saldo = getSaldoTahunLalu();
-        const gabungan = rab + saldo;
+        const gabungan = Math.max(0, rab - saldo);
         if (rincianRabLabel) rincianRabLabel.textContent = 'Rp ' + formatTitik(rab);
         if (rincianSaldoLaluLabel) rincianSaldoLaluLabel.textContent = 'Rp ' + formatTitik(saldo);
         if (rincianGabunganLabel) rincianGabunganLabel.textContent = 'Rp ' + formatTitik(gabungan);
@@ -799,5 +871,155 @@
     })();
   </script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script id="pemorsianFooterSyncScript">
+    (function() {
+      let running = false;
+      let timer = null;
+
+      function parseDigits(val) {
+        const digits = String(val || "").replace(/[^0-9-]+/g, "");
+        const n = parseInt(digits, 10);
+        return Number.isFinite(n) ? n : 0;
+      }
+
+      function formatId(num) {
+        return Number(num || 0).toLocaleString("id-ID");
+      }
+
+      function detectManualMode() {
+        const manualBadge = document.getElementById("totalManualLembagaBadge");
+        const visibleManualBadge = manualBadge && !manualBadge.classList.contains("d-none");
+        const activeManualBtn = document.querySelector('[data-mode="manual"].active, .btn-check[value="manual"]:checked, button.active[onclick*="manual"]');
+        const modeBadges = Array.from(document.querySelectorAll(".badge")).map(el => (el.textContent || "").trim().toLowerCase());
+        const hasManualInputVisible = Array.from(document.querySelectorAll('input[name*="manual"], input.manual-lembaga-input'))
+          .some(inp => inp.offsetParent !== null);
+
+        if (visibleManualBadge || activeManualBtn || hasManualInputVisible) return true;
+        if (modeBadges.includes("auto")) return false;
+        if (modeBadges.includes("manual")) return true;
+        return false;
+      }
+
+      function tagManualColumns(table, isManual) {
+        if (!table) return;
+        const headers = Array.from(table.querySelectorAll("thead th"));
+        const manualIndexes = [];
+
+        headers.forEach((th, idx) => {
+          const txt = (th.textContent || "").toLowerCase();
+          const isManualCol = txt.includes("isi manual") || txt.includes("persentase manual");
+          const isTrailingBlankInAuto = !isManual && idx === headers.length - 1 && txt.trim() === "";
+          if (isManualCol || isTrailingBlankInAuto) {
+            manualIndexes.push(idx);
+            th.setAttribute("data-col-manual", "1");
+          } else {
+            th.removeAttribute("data-col-manual");
+          }
+        });
+
+        table.querySelectorAll("tbody tr").forEach((tr) => {
+          const cells = Array.from(tr.children);
+          cells.forEach((td, idx) => {
+            if (manualIndexes.includes(idx) || td.querySelector('input[name*="manual"], input.manual-lembaga-input')) {
+              td.setAttribute("data-col-manual", "1");
+            } else {
+              td.removeAttribute("data-col-manual");
+            }
+          });
+        });
+      }
+
+      
+      function syncTotalPemorsianInput(isManual, autoSum, manualSum) {
+        const totalInp = document.querySelector('input[name="total_pemorsian"]');
+        const saldoInp = document.getElementById("saldoTahunLaluInput");
+        if (!totalInp) return;
+        if (totalInp.dataset.userEdited === "1") return;
+
+        const baseRab = isManual ? manualSum : autoSum;
+        const saldo = saldoInp ? parseDigits(saldoInp.value) : 0;
+        const hasil = Math.max(0, baseRab - saldo);
+        const formatted = formatId(hasil);
+
+        if (totalInp.value !== formatted) {
+          totalInp.value = formatted;
+        }
+        const rincianRab = document.getElementById("rincianGabunganLabel");
+        if (rincianRab) {
+          rincianRab.textContent = "Rp " + formatted;
+        }
+      }
+    
+      function syncPemorsianFooterTotals() {
+        if (running) return;
+        running = true;
+        try {
+          const isManual = detectManualMode();
+          document.body.classList.toggle("pemorsian-mode-auto", !isManual);
+
+          const tfoot = document.getElementById("tfootTotalLembaga");
+          const table = tfoot ? tfoot.closest("table") : null;
+          tagManualColumns(table, isManual);
+
+          const autoBadge = document.getElementById("totalRabTerpilihBadge");
+          const manualBadge = document.getElementById("totalManualLembagaBadge");
+
+          let autoSum = 0;
+          let manualSum = 0;
+
+          if (table) {
+            table.querySelectorAll("tbody tr").forEach((tr) => {
+              const cb = tr.querySelector('input[type="checkbox"]');
+              if (cb && !cb.checked) return;
+              if (cb && cb.hasAttribute("data-rab")) {
+                autoSum += parseDigits(cb.getAttribute("data-rab"));
+              }
+              const inp = tr.querySelector('input[name*="manual"], input.manual-lembaga-input, input[type="text"], input[type="number"]');
+              if (inp) manualSum += parseDigits(inp.value);
+            });
+          }
+
+          if (!autoSum && autoBadge) {
+            autoSum = parseDigits((autoBadge.textContent || "").replace(/Total Auto RAB Lembaga:/i, ""));
+          }
+          if (!manualSum && manualBadge) {
+            manualSum = parseDigits((manualBadge.textContent || "").replace(/Total Manual RAB Lembaga:/i, ""));
+          }
+
+          const elAuto = document.getElementById("totalAutoRabFooter");
+          const elManual = document.getElementById("totalManualRabFooter");
+          const elPersen = document.getElementById("totalPersenManualFooter");
+
+          if (elAuto) elAuto.textContent = "Rp " + formatId(autoSum);
+          if (elManual) {
+            elManual.classList.toggle("d-none", !isManual);
+            elManual.textContent = "Rp " + formatId(manualSum);
+          }
+          if (elPersen) elPersen.textContent = "100.00%";
+          syncTotalPemorsianInput(isManual, autoSum, manualSum);
+        } finally {
+          running = false;
+        }
+      }
+
+      function scheduleSync() {
+        clearTimeout(timer);
+        timer = setTimeout(syncPemorsianFooterTotals, 80);
+      }
+
+      document.addEventListener("input", function(e) {
+        if (e.target && e.target.matches('input[name="total_pemorsian"]')) {
+          e.target.dataset.userEdited = "1";
+        }
+      }, true);
+      document.addEventListener("DOMContentLoaded", function() {
+        syncPemorsianFooterTotals();
+        setTimeout(syncPemorsianFooterTotals, 250);
+      });
+      ["input", "change", "click"].forEach((ev) => {
+        document.addEventListener(ev, scheduleSync, true);
+      });
+    })();
+  </script>
 </body>
 </html>
