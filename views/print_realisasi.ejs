@@ -120,6 +120,8 @@
                     <% 
                         let grandTotalRAB = 0;
                         let grandTotalRealisasi = 0;
+                        let sumRabReguler = 0, sumRealReguler = 0, countReguler = 0;
+                        let sumRabInsidentil = 0, sumRealInsidentil = 0, countInsidentil = 0;
                     %>
                     <% if (listProker && listProker.length > 0) { %>
                         <% listProker.forEach((p, index) => { %>
@@ -127,11 +129,9 @@
                                 let totalRAB = p.RincianBiayas ? p.RincianBiayas.reduce((s, i) => s + (parseFloat(i.total) || 0), 0) : 0;
                                 let totalRealisasi = p.Realisasis ? p.Realisasis.reduce((s, r) => s + (parseFloat(r.nominal_realisasi) || 0), 0) : 0;
                                 let selisih = totalRAB - totalRealisasi;
-                                
-                                // Hitung Persentase Serapan (%)
                                 let persentaseSerapan = totalRAB > 0 ? ((totalRealisasi / totalRAB) * 100).toFixed(1) : 0;
+                                let isInsidentil = String(p.jenis || 'Reguler').toLowerCase() === 'insidentil';
 
-                                // Mengambil Tanggal Realisasi secara aman
                                 let tanggalRealisasiStr = '-';
                                 if (p.Realisasis && p.Realisasis.length > 0) {
                                     let tgls = p.Realisasis.map(r => {
@@ -149,31 +149,61 @@
 
                                 grandTotalRAB += totalRAB;
                                 grandTotalRealisasi += totalRealisasi;
+                                if (isInsidentil) {
+                                    sumRabInsidentil += totalRAB;
+                                    sumRealInsidentil += totalRealisasi;
+                                    countInsidentil++;
+                                } else {
+                                    sumRabReguler += totalRAB;
+                                    sumRealReguler += totalRealisasi;
+                                    countReguler++;
+                                }
                             %>
                             <tr>
                                 <td class="text-center fw-bold"><%= index + 1 %></td>
                                 <td>
-                                    <span class="fw-bold text-dark"><%= p.nama_program || p.nama_proker %></span><br>
+                                    <span class="fw-bold text-dark"><%= p.nama_program || p.nama_proker %></span>
+                                    <% if (isInsidentil) { %>
+                                        <span class="badge bg-warning text-dark ms-1" style="font-size: 9px;">Insidentil</span>
+                                    <% } else { %>
+                                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 ms-1" style="font-size: 9px;">Proker</span>
+                                    <% } %>
+                                    <br>
                                     <small class="text-secondary fst-italic"><%= p.Bidang ? p.Bidang.nama_bidang : 'Umum' %></small>
                                 </td>
                                 <td class="text-center small"><%= tanggalRealisasiStr %></td>
-                                <!-- RAB: Warna Biru Gelap Profesional / Netral -->
                                 <td class="text-end fw-semibold text-primary" style="white-space: nowrap;">Rp <%= totalRAB.toLocaleString('id-ID') %></td>
-                                <!-- Realisasi: Warna Hijau Penyerapan -->
                                 <td class="text-end fw-semibold text-success" style="white-space: nowrap;">Rp <%= totalRealisasi.toLocaleString('id-ID') %></td>
                                 <td class="text-center fw-bold <%= persentaseSerapan > 100 ? 'text-danger' : 'text-success' %>">
                                     <%= persentaseSerapan %>%
                                 </td>
-                                <!-- Selisih: Merah jika defisit/minus, Gelap normal jika surplus/sisa -->
                                 <td class="text-end fw-bold <%= selisih < 0 ? 'text-danger' : 'text-dark' %>" style="white-space: nowrap;">
                                     Rp <%= selisih.toLocaleString('id-ID') %>
                                 </td>
                             </tr>
                         <% }) %>
                         <% 
+                            let persenReguler = sumRabReguler > 0 ? ((sumRealReguler / sumRabReguler) * 100).toFixed(1) : 0;
+                            let selisihReguler = sumRabReguler - sumRealReguler;
+                            let persenInsidentil = sumRabInsidentil > 0 ? ((sumRealInsidentil / sumRabInsidentil) * 100).toFixed(1) : 0;
+                            let selisihInsidentil = sumRabInsidentil - sumRealInsidentil;
                             let grandTotalPersen = grandTotalRAB > 0 ? ((grandTotalRealisasi / grandTotalRAB) * 100).toFixed(1) : 0;
                             let grandTotalSelisih = grandTotalRAB - grandTotalRealisasi;
                         %>
+                        <tr class="fw-bold" style="background-color: #eef5ff !important;">
+                            <td colspan="3" class="text-end py-2 text-primary">SUBTOTAL SESUAI PROKER (<%= countReguler %>):</td>
+                            <td class="text-end py-2 text-primary" style="white-space: nowrap;">Rp <%= sumRabReguler.toLocaleString('id-ID') %></td>
+                            <td class="text-end py-2 text-success" style="white-space: nowrap;">Rp <%= sumRealReguler.toLocaleString('id-ID') %></td>
+                            <td class="text-center py-2 text-primary"><%= persenReguler %>%</td>
+                            <td class="text-end py-2 <%= selisihReguler < 0 ? 'text-danger' : 'text-dark' %>" style="white-space: nowrap;">Rp <%= selisihReguler.toLocaleString('id-ID') %></td>
+                        </tr>
+                        <tr class="fw-bold" style="background-color: #fff8e6 !important;">
+                            <td colspan="3" class="text-end py-2 text-dark">SUBTOTAL INSIDENTIL / DI LUAR PROKER (<%= countInsidentil %>):</td>
+                            <td class="text-end py-2 text-primary" style="white-space: nowrap;">Rp <%= sumRabInsidentil.toLocaleString('id-ID') %></td>
+                            <td class="text-end py-2 text-success" style="white-space: nowrap;">Rp <%= sumRealInsidentil.toLocaleString('id-ID') %></td>
+                            <td class="text-center py-2 text-dark"><%= persenInsidentil %>%</td>
+                            <td class="text-end py-2 <%= selisihInsidentil < 0 ? 'text-danger' : 'text-dark' %>" style="white-space: nowrap;">Rp <%= selisihInsidentil.toLocaleString('id-ID') %></td>
+                        </tr>
                         <tr class="table-light fw-bold" style="background-color: #f1f3f5 !important;">
                             <td colspan="3" class="text-end py-2">TOTAL KESELURUHAN:</td>
                             <td class="text-end py-2 text-primary" style="white-space: nowrap;">Rp <%= grandTotalRAB.toLocaleString('id-ID') %></td>

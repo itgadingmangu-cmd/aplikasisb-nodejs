@@ -46,6 +46,13 @@ const biayaController = {
     store: async (req, res) => {
         try {
             const { prokerId } = req.params;
+            if (req.isTahunTerkunci) {
+                const targetProker = await Proker.findByPk(prokerId, { attributes: ['id', 'jenis'] });
+                if (!targetProker || String(targetProker.jenis || 'Reguler').toLowerCase() !== 'insidentil') {
+                    req.session.error_msg = 'RAB Program Kerja Reguler sudah dikunci oleh Superadmin. Perubahan hanya diizinkan untuk program Insidentil.';
+                    return res.redirect(`/proker/${prokerId}/biaya`);
+                }
+            }
             const { nama_item, satuan, jumlah, harga_satuan, bulan } = req.body;
 
             const jml = parseInt(jumlah) || 0;
@@ -83,6 +90,13 @@ const biayaController = {
     destroy: async (req, res) => {
         try {
             const { id, prokerId } = req.params;
+            if (req.isTahunTerkunci) {
+                const targetProker = await Proker.findByPk(prokerId, { attributes: ['id', 'jenis'] });
+                if (!targetProker || String(targetProker.jenis || 'Reguler').toLowerCase() !== 'insidentil') {
+                    req.session.error_msg = 'RAB Program Kerja Reguler sudah dikunci oleh Superadmin dan tidak dapat dihapus.';
+                    return res.redirect(`/proker/${prokerId}/biaya`);
+                }
+            }
             
             const itemBiaya = await RincianBiaya.findByPk(id);
             if (!itemBiaya) {

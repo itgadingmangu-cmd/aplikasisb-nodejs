@@ -199,7 +199,7 @@ const lembagaAdminController = {
                 bulanPelaksanaan = ''; 
             }
 
-            const jenisKegiatan = (jenis === 'Insidentil') ? 'Insidentil' : 'Reguler';
+            const jenisKegiatan = req.isTahunTerkunci ? 'Insidentil' : ((jenis === 'Insidentil') ? 'Insidentil' : 'Reguler');
 
             await Proker.create({
                 nama_program,

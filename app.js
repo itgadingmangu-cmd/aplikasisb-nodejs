@@ -40,7 +40,11 @@ function parsePositiveInt(val) {
     return Number.isInteger(num) && num > 0 ? num : null;
 }
 
-function getTahunAktifInt(pengaturan) {
+function getTahunAktifInt(pengaturan, req) {
+    const qTahun = req && req.query ? parseInt(req.query.tahun, 10) : NaN;
+    if (Number.isInteger(qTahun) && qTahun >= 2000 && qTahun <= 2100) return qTahun;
+    const sTahun = req && req.session ? parseInt(req.session.tahunPilihan, 10) : NaN;
+    if (Number.isInteger(sTahun) && sTahun >= 2000 && sTahun <= 2100) return sTahun;
     const parsed = parseInt(pengaturan && pengaturan.tahun_aktif, 10);
     return Number.isInteger(parsed) && parsed >= 2000 ? parsed : 2026;
 }
@@ -216,7 +220,35 @@ app.use(async (req, res, next) => {
     delete req.session.success_msg;
     delete req.session.error_msg;
 
-    res.locals.globalSetting = await getCachedGlobalSetting();
+    ensureAutoSiklusTahun().catch(() => {});
+    const rawGlobalSetting = await getCachedGlobalSetting();
+    const tahunGlobal = parseInt(rawGlobalSetting && rawGlobalSetting.tahun_aktif, 10) || 2027;
+    const tahunSesi = (req.session && Number.isInteger(parseInt(req.session.tahunPilihan, 10)))
+        ? parseInt(req.session.tahunPilihan, 10)
+        : tahunGlobal;
+    req.tahunAktif = tahunSesi;
+    res.locals.tahunAktifGlobal = tahunGlobal;
+    res.locals.tahunAktifSesi = tahunSesi;
+    res.locals.isModeArsip = tahunSesi < tahunGlobal;
+    const minTahun = Math.min(2026, tahunGlobal - 1);
+    const maxTahun = tahunGlobal + 1;
+    res.locals.daftarTahunTersedia = [];
+    for (let y = maxTahun; y >= minTahun; y--) res.locals.daftarTahunTersedia.push(y);
+    res.locals.globalSetting = rawGlobalSetting;
+    try {
+        const allSiklus = await SiklusTahun.findAll({ attributes: ['tahun', 'keterangan'] });
+        const lockedMap = {};
+        for (const sk of allSiklus) {
+            lockedMap[String(sk.tahun)] = String(sk.keterangan || '').includes('[LOCKED_RAB]');
+        }
+        res.locals.lockedYearsMap = lockedMap;
+        res.locals.isTahunTerkunci = Boolean(lockedMap[String(tahunSesi)]);
+        req.isTahunTerkunci = res.locals.isTahunTerkunci;
+    } catch (e) {
+        res.locals.lockedYearsMap = {};
+        res.locals.isTahunTerkunci = false;
+        req.isTahunTerkunci = false;
+    }
     next();
 });
 
@@ -265,7 +297,7 @@ app.get('/superadmin/pilih-lembaga/:id', isAuthenticated, isSuperAdmin, async (r
 app.get('/', isAuthenticated, isSuperAdmin, async (req, res) => {
     try {
         const pengaturan = await getCachedGlobalSetting();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
         const tahunAktifStr = String(tahunAktifInt);
 
         let dbStatus = 'Terhubung & Normal';
@@ -388,7 +420,7 @@ app.get('/lembaga/detail/:id', isAuthenticated, isSuperAdmin, async (req, res) =
         }
 
         const pengaturan = await getCachedGlobalSetting();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const lembaga = await Lembaga.findByPk(id, {
             attributes: LEMBAGA_LIGHT_ATTRIBUTES,
@@ -676,7 +708,7 @@ app.post('/bidang/tambah', isAuthenticated, isSuperAdmin, async (req, res) => {
         }
 
         const pengaturan = await getCachedGlobalSetting();
-        const tahunAktif = getTahunAktifInt(pengaturan);
+        const tahunAktif = getTahunAktifInt(pengaturan, req);
 
         await Bidang.create({
             nama_bidang: nama_bidang.trim(),
@@ -755,6 +787,152 @@ app.post('/user/edit/:id', isAuthenticated, isSuperAdmin, async (req, res) => {
         return res.redirect('/');
     }
 });
+
+
+// --- GANTI TAHUN ANGGARAN PER SESI USER ---
+app.post('/ganti-tahun-sesi', isAuthenticated, (req, res) => {
+    const tahunInt = parseInt(req.body && req.body.tahun, 10);
+    if (Number.isInteger(tahunInt) && tahunInt >= 2000 && tahunInt <= 2100) {
+        req.session.tahunPilihan = tahunInt;
+        req.session.success_msg = 'Tampilan dialihkan ke Tahun Anggaran ' + tahunInt + ' (khusus sesi Anda).';
+    } else {
+        delete req.session.tahunPilihan;
+    }
+    const backUrl = req.get('Referer') || '/';
+    return res.redirect(backUrl);
+});
+
+
+// --- KUNCI / BUKA KUNCI PEMORSIAN & RAB (KHUSUS SUPERADMIN) ---
+app.post('/siklus-ta/toggle-lock/:tahun', isAuthenticated, isSuperAdmin, async (req, res) => {
+    try {
+        const tahunStr = String(req.params.tahun || '').trim();
+        if (!/^\d{4}$/.test(tahunStr)) {
+            req.session.error_msg = 'Format tahun tidak valid.';
+            return res.redirect('/');
+        }
+        const [siklus] = await SiklusTahun.findOrCreate({
+            where: { tahun: tahunStr },
+            defaults: { status: 'Arsip', keterangan: '' }
+        });
+        const ketLama = String(siklus.keterangan || '');
+        const sedangTerkunci = ketLama.includes('[LOCKED_RAB]');
+        const ketBaru = sedangTerkunci
+            ? ketLama.replace(/\[LOCKED_RAB\]/g, '').trim()
+            : (ketLama ? ketLama + ' [LOCKED_RAB]' : '[LOCKED_RAB]');
+
+        await siklus.update({ keterangan: ketBaru });
+        req.session.success_msg = sedangTerkunci
+            ? `Kunci Pemorsian & RAB Tahun ${tahunStr} berhasil DIBUKA kembali.`
+            : `Pemorsian & RAB Tahun ${tahunStr} resmi DIKUNCI. Penambahan program baru otomatis menjadi Insidentil.`;
+        return res.redirect(req.get('Referer') || '/');
+    } catch (err) {
+        console.error('Error toggle-lock tahun:', err);
+        req.session.error_msg = 'Gagal mengubah status kunci tahun: ' + err.message;
+        return res.redirect('/');
+    }
+});
+
+
+// --- OTOMATISASI SIKLUS TAHUN (1 NOV SIAPKAN TAHUN DEPAN, 1 JAN AKTIFKAN TAHUN BARU) ---
+let lastAutoSiklusCheckDate = null;
+let isAutoSiklusRunning = false;
+
+async function cloneStrukturTahunJikaKosong(tahunSumber, tahunTarget, updateUserBidang = false) {
+    const totalBidangTarget = await Bidang.count({ where: { tahun: tahunTarget } });
+    if (totalBidangTarget > 0) return;
+
+    const listBidangSumber = await Bidang.findAll({
+        where: { tahun: tahunSumber },
+        include: [{ model: Proker, as: 'Prokers' }],
+        order: [['id', 'ASC']]
+    });
+
+    for (const bidangLama of listBidangSumber) {
+        const bidangBaru = await Bidang.create({
+            nama_bidang: bidangLama.nama_bidang,
+            deskripsi_tugas: bidangLama.deskripsi_tugas,
+            lembagaId: bidangLama.lembagaId,
+            tahun: tahunTarget
+        });
+
+        if (updateUserBidang && typeof User !== 'undefined' && User) {
+            await User.update(
+                { id_bidang: bidangBaru.id },
+                {
+                    where: {
+                        id_bidang: bidangLama.id,
+                        ...(bidangLama.lembagaId ? { lembagaId: bidangLama.lembagaId } : {})
+                    }
+                }
+            );
+        }
+
+        if (bidangLama.Prokers && bidangLama.Prokers.length > 0) {
+            for (const p of bidangLama.Prokers) {
+                if (String(p.jenis || 'Reguler').toLowerCase() === 'insidentil') continue;
+                await Proker.create({
+                    nama_program: p.nama_program,
+                    deskripsi: p.deskripsi,
+                    waktu_pelaksanaan: p.waktu_pelaksanaan,
+                    status: 'Direncanakan',
+                    bidangId: bidangBaru.id,
+                    lembagaId: p.lembagaId || bidangLama.lembagaId,
+                    anggaran: 0,
+                    jenis: 'Reguler',
+                    tahun: tahunTarget
+                });
+            }
+        }
+    }
+}
+
+async function ensureAutoSiklusTahun() {
+    const now = new Date();
+    const todayKey = now.toISOString().slice(0, 10);
+    if (lastAutoSiklusCheckDate === todayKey || isAutoSiklusRunning) return;
+
+    isAutoSiklusRunning = true;
+    try {
+        const currentYear = now.getFullYear();
+        const currentMonth = now.getMonth() + 1; // 1-12
+        const setting = await getCachedGlobalSetting(true);
+        const tahunAktifGlobal = parseInt(setting && setting.tahun_aktif, 10) || currentYear;
+
+        // 1. AUTO-AKTIFKAN 1 JANUARI: Jika tahun kalender sudah melewati tahun_aktif global
+        if (currentYear > tahunAktifGlobal) {
+            const targetStr = String(currentYear);
+            await SiklusTahun.findOrCreate({
+                where: { tahun: targetStr },
+                defaults: { status: 'Aktif' }
+            });
+            await cloneStrukturTahunJikaKosong(tahunAktifGlobal, currentYear, true);
+            await SiklusTahun.update({ status: 'Arsip' }, { where: {} });
+            await SiklusTahun.update({ status: 'Aktif' }, { where: { tahun: targetStr } });
+            await Pengaturan.update({ tahun_aktif: currentYear }, { where: { id: setting.id } });
+            await getCachedGlobalSetting(true);
+            console.log(`[AUTO-SIKLUS] Tahun Aktif Global otomatis berpindah ke ${currentYear}.`);
+        }
+
+        // 2. AUTO-SIAPKAN 1 NOVEMBER: Siapkan wadah tahun berikutnya saat masuk Nov/Des
+        if (currentMonth >= 11 && currentYear === tahunAktifGlobal) {
+            const nextYear = currentYear + 1;
+            const nextYearStr = String(nextYear);
+            await SiklusTahun.findOrCreate({
+                where: { tahun: nextYearStr },
+                defaults: { status: 'Arsip' }
+            });
+            await cloneStrukturTahunJikaKosong(currentYear, nextYear, false);
+            console.log(`[AUTO-SIKLUS] Wadah perencanaan Tahun ${nextYear} siap digunakan.`);
+        }
+
+        lastAutoSiklusCheckDate = todayKey;
+    } catch (err) {
+        console.error('[AUTO-SIKLUS] Gagal pengecekan otomatis:', err.message);
+    } finally {
+        isAutoSiklusRunning = false;
+    }
+}
 
 // --- PENGATURAN GLOBAL & SIKLUS TAHUN ---
 app.post('/pengaturan', isAuthenticated, isSuperAdmin, upload.single('logo_aplikasi'), async (req, res) => {

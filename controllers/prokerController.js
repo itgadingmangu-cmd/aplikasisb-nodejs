@@ -79,7 +79,7 @@ const prokerController = {
                 status: status || 'Direncanakan',
                 deskripsi,
                 anggaran: 0,
-                jenis: jenis || 'Reguler',
+                jenis: req.isTahunTerkunci ? 'Insidentil' : (jenis || 'Reguler'),
                 tahun: tahunAktif
             });
 

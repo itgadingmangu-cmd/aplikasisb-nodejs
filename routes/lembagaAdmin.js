@@ -166,7 +166,11 @@ function getActiveLembagaId(user) {
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-function getTahunAktifInt(pengaturan) {
+function getTahunAktifInt(pengaturan, req) {
+    const qTahun = req && req.query ? parseInt(req.query.tahun, 10) : NaN;
+    if (Number.isInteger(qTahun) && qTahun >= 2000 && qTahun <= 2100) return qTahun;
+    const sTahun = req && req.session ? parseInt(req.session.tahunPilihan, 10) : NaN;
+    if (Number.isInteger(sTahun) && sTahun >= 2000 && sTahun <= 2100) return sTahun;
     const parsed = parseInt(pengaturan && pengaturan.tahun_aktif, 10);
     return Number.isInteger(parsed) && parsed >= 2000 ? parsed : 2026;
 }
@@ -510,7 +514,7 @@ router.get('/ekspor/excel', isLoggedIn, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const prokerWhere = { lembagaId, tahun: tahunAktifInt };
         if (!isPimpinanAtauBendahara(user) && user.id_bidang) {
@@ -700,7 +704,7 @@ router.get('/bendahara/rekapitulasi', isLoggedIn, ensureBendaharaUtama, async (r
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const [lembagaData, bidangs, prokers] = await Promise.all([
             res.locals.activeLembaga ? Promise.resolve(res.locals.activeLembaga) : Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
@@ -787,7 +791,7 @@ router.get('/', isLoggedIn, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
         const hasFullAccess = isPimpinanAtauBendahara(user);
 
         const bidangWhere = hasFullAccess
@@ -942,7 +946,7 @@ router.get('/bidang', isLoggedIn, isAdminLembaga, async (req, res) => {
     try {
         const lembagaId = getActiveLembagaId(req.session.user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const [lembagaData, bidangs] = await Promise.all([
             Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
@@ -1057,7 +1061,7 @@ router.post('/bidang/generate-users', isLoggedIn, isAdminLembaga, async (req, re
     try {
         const lembagaId = getActiveLembagaId(req.session.user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         let selectedIds = req.body.bidang_ids;
         if (selectedIds && !Array.isArray(selectedIds)) {
@@ -1142,7 +1146,7 @@ router.post('/bidang/tambah', isLoggedIn, isAdminLembaga, async (req, res) => {
         const { nama_bidang, deskripsi_tugas } = req.body;
         const lembagaId = getActiveLembagaId(req.session.user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         if (!nama_bidang || nama_bidang.trim() === '') {
             req.session.error_msg = 'Nama bidang wajib diisi!';
@@ -1173,7 +1177,7 @@ router.get('/bidang/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const bidang = await Bidang.findOne({
             where: { id: bidangId, lembagaId, tahun: tahunAktifInt }
@@ -1209,7 +1213,7 @@ router.post('/bidang/edit/:id', isLoggedIn, isAdminLembaga, (req, res, next) => 
         const lembagaId = getActiveLembagaId(req.session.user);
         const { nama_bidang, deskripsi_tugas } = req.body;
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         if (!bidangId || !nama_bidang || nama_bidang.trim() === '') {
             req.session.error_msg = 'Nama bidang wajib diisi!';
@@ -1249,7 +1253,7 @@ router.get('/bidang/hapus/:id', isLoggedIn, isAdminLembaga, async (req, res) => 
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const [jumlahProker, jumlahUser] = await Promise.all([
             Proker.count({ where: { bidangId, lembagaId, tahun: tahunAktifInt } }),
@@ -1297,7 +1301,7 @@ router.get('/pengurus', isLoggedIn, isAdminLembaga, async (req, res) => {
         await ensureUserAnggotaColumn();
         const lembagaId = getActiveLembagaId(req.session.user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         if (typeof ensureUserAnggotaColumn === "function") {
             await ensureUserAnggotaColumn();
@@ -1458,7 +1462,7 @@ router.get('/pengurus/edit/:id', isLoggedIn, isAdminLembaga, async (req, res) =>
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         await ensureUserAnggotaColumn();
         const [targetUser, lembagaData, bidangs, anggotas] = await Promise.all([
@@ -1593,7 +1597,7 @@ router.get('/proker', isLoggedIn, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
         const hasFullAccess = isPimpinanAtauBendahara(user);
 
         const bidangWhere = hasFullAccess
@@ -1641,7 +1645,7 @@ router.post('/proker/tambah', isLoggedIn, lembagaAdminController.storeProker, as
         const { nama_program, bidangId, deskripsi, status } = req.body;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const targetBidangId = isAdminStrukturalUser(user)
             ? parsePositiveInt(bidangId)
@@ -1696,7 +1700,7 @@ router.get('/proker/edit/:id', isLoggedIn, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const [proker, bidangs] = await Promise.all([
             Proker.findOne({ where: { id: prokerId, lembagaId, tahun: tahunAktifInt } }),
@@ -1725,14 +1729,47 @@ router.get('/proker/edit/:id', isLoggedIn, async (req, res) => {
     }
 });
 
-router.post('/proker/edit/:id', isLoggedIn, async (req, res) => {
+
+// --- GUARD KUNCI PROKER & RAB REGULER ---
+async function guardLockedProker(req, res, next) {
+  try {
+    if (!req.isTahunTerkunci) return next();
+    const proker = await Proker.findByPk(req.params.id, { attributes: ['id', 'jenis'] });
+    if (!proker || String(proker.jenis || 'Reguler').toLowerCase() !== 'insidentil') {
+      req.session.error_msg = 'Program Kerja & RAB Reguler tahun ini sudah dikunci oleh Superadmin. Perubahan hanya diizinkan untuk program Insidentil.';
+      return res.redirect(req.get('Referer') || '/lembaga-admin');
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function guardLockedRabItem(req, res, next) {
+  try {
+    if (!req.isTahunTerkunci) return next();
+    const item = await RincianBiaya.findByPk(req.params.idItem, { attributes: ['id', 'prokerId'] });
+    if (item) {
+      const proker = await Proker.findByPk(item.prokerId, { attributes: ['id', 'jenis'] });
+      if (!proker || String(proker.jenis || 'Reguler').toLowerCase() !== 'insidentil') {
+        req.session.error_msg = 'RAB Program Kerja Reguler sudah dikunci oleh Superadmin dan tidak dapat diubah/dihapus.';
+        return res.redirect(req.get('Referer') || '/lembaga-admin');
+      }
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+router.post('/proker/edit/:id', isLoggedIn, guardLockedProker, async (req, res) => {
     try {
         const prokerId = parsePositiveInt(req.params.id);
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const { nama_program, bidangId, deskripsi, status } = req.body;
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const proker = await Proker.findOne({ where: { id: prokerId, lembagaId, tahun: tahunAktifInt } });
         if (!proker) {
@@ -1781,7 +1818,7 @@ router.post('/proker/edit/:id', isLoggedIn, async (req, res) => {
     }
 });
 
-router.post('/proker/hapus/:id', isLoggedIn, async (req, res) => {
+router.post('/proker/hapus/:id', isLoggedIn, guardLockedProker, async (req, res) => {
     try {
         const prokerId = parsePositiveInt(req.params.id);
         const user = req.session.user;
@@ -1798,7 +1835,7 @@ router.post('/proker/hapus/:id', isLoggedIn, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const proker = await Proker.findOne({
             where: { id: prokerId, lembagaId, tahun: tahunAktifInt }
@@ -1858,7 +1895,7 @@ router.get('/proker/rab/:id', isLoggedIn, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const proker = await Proker.findOne({
             where: { id: prokerId, lembagaId, tahun: tahunAktifInt },
@@ -1885,7 +1922,7 @@ router.get('/proker/rab/:id', isLoggedIn, async (req, res) => {
     }
 });
 
-router.post('/proker/rab/tambah/:id', isLoggedIn, async (req, res) => {
+router.post('/proker/rab/tambah/:id', isLoggedIn, guardLockedProker, async (req, res) => {
     try {
         const prokerId = parsePositiveInt(req.params.id);
         const user = req.session.user;
@@ -1976,7 +2013,7 @@ router.get('/proker/rab/edit/:idItem', isLoggedIn, async (req, res) => {
     }
 });
 
-router.post('/proker/rab/edit/:idItem', isLoggedIn, async (req, res) => {
+router.post('/proker/rab/edit/:idItem', isLoggedIn, guardLockedRabItem, async (req, res) => {
     try {
         const idItem = parsePositiveInt(req.params.idItem);
         const user = req.session.user;
@@ -2028,7 +2065,7 @@ router.post('/proker/rab/edit/:idItem', isLoggedIn, async (req, res) => {
     }
 });
 
-router.get('/proker/rab/hapus/:idItem', isLoggedIn, async (req, res) => {
+router.get('/proker/rab/hapus/:idItem', isLoggedIn, guardLockedRabItem, async (req, res) => {
     try {
         const idItem = parsePositiveInt(req.params.idItem);
         const user = req.session.user;
@@ -2069,7 +2106,7 @@ router.get('/anggaran', isLoggedIn, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
         const hasFullAccess = isPimpinanAtauBendahara(user);
 
         const bidangWhere = hasFullAccess
@@ -2116,7 +2153,7 @@ router.get('/realisasi', isLoggedIn, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
         const hasFullAccess = isPimpinanAtauBendahara(user);
 
         const bidangWhere = hasFullAccess
@@ -2169,7 +2206,7 @@ router.get('/proker/realisasi/:id', isLoggedIn, async (req, res) => {
         }
 
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const proker = await Proker.findOne({
             where: { id: prokerId, lembagaId, tahun: tahunAktifInt },
@@ -2382,7 +2419,7 @@ router.get('/rekap-global/print', isLoggedIn, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         let prokerWhere = { lembagaId, tahun: tahunAktifInt };
         let scopedBidang = null;
@@ -2512,7 +2549,7 @@ router.get('/realisasi/print', isLoggedIn, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const startDate = req.query.start_date || req.query.tanggal_mulai;
         const endDate = req.query.end_date || req.query.tanggal_selesai;
@@ -2785,7 +2822,7 @@ router.get('/proposal', isLoggedIn, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const whereCondition = {
             lembagaId,
@@ -2877,7 +2914,7 @@ router.get('/proposal/approval', isLoggedIn, ensureApprovalAccess, async (req, r
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const prokers = await Proker.findAll({
             where: { lembagaId, tahun: tahunAktifInt },
@@ -3058,7 +3095,7 @@ router.get('/utilitas/users', isLoggedIn, isAdminLembaga, async (req, res) => {
         const user = req.session.user;
         const lembagaId = getActiveLembagaId(user);
         const pengaturan = await getCachedPengaturan();
-        const tahunAktifInt = getTahunAktifInt(pengaturan);
+        const tahunAktifInt = getTahunAktifInt(pengaturan, req);
 
         const [lembagaData, users, bidangs, listLembaga] = await Promise.all([
             Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES }),
@@ -3743,7 +3780,7 @@ router.get('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req, 
     const { user, lembagaId, lembaga, pengaturan, isAdmin } = req.setoranCtx;
     const canEditPorsi = isAdmin;
     const now = new Date();
-    const tahunDipilih = parseInt(req.query.tahun, 10) || getTahunAktifInt(pengaturan) || now.getFullYear();
+    const tahunDipilih = parseInt(req.query.tahun, 10) || getTahunAktifInt(pengaturan, req) || now.getFullYear();
     const wilayahList = SetoranDaerah.getWilayahList();
 
     const { totalPemorsian, saldoTahunLalu, nominalMap, persenMap, modePemorsian } = await resolvePemorsianTahunData(lembagaId, tahunDipilih);
@@ -3887,8 +3924,12 @@ router.post('/setoran-daerah/pemorsian', ensureSetoranDaerahContext, async (req,
       return res.redirect('/lembaga-admin/setoran-daerah/pemorsian');
     }
 
-    const tahun = parseInt(req.body.tahun, 10) || getTahunAktifInt(pengaturan) || new Date().getFullYear();
+    const tahun = parseInt(req.body.tahun, 10) || getTahunAktifInt(pengaturan, req) || new Date().getFullYear();
     const aksiSimpan = String((req.body && req.body.aksi_simpan) || '').trim();
+    if (req.isTahunTerkunci) {
+      req.session.error_msg = 'Pemorsian Awal Tahun ini sudah dikunci oleh Superadmin dan tidak dapat diubah lagi.';
+      return res.redirect('/lembaga-admin/setoran-daerah/pemorsian');
+    }
     const modeDipilih = String(req.body.mode_pemorsian || 'manual').trim().toLowerCase() === 'rab' ? 'rab' : 'manual';
     const wilayahList = SetoranDaerah.getWilayahList();
     const inputNominal = (req.body && typeof req.body.nominal_wilayah === 'object' && req.body.nominal_wilayah !== null)
@@ -4228,7 +4269,7 @@ router.post('/setoran-daerah/input', ensureSetoranDaerahContext, async (req, res
 router.get('/setoran-daerah/rekap', ensureSetoranDaerahContext, async (req, res) => {
   try {
     const { user, lembagaId, lembaga, pengaturan, isAdmin } = req.setoranCtx;
-    const tahunAktif = getTahunAktifInt(pengaturan);
+    const tahunAktif = getTahunAktifInt(pengaturan, req);
     const now = new Date();
     const bulanFilter = req.query.bulan === 'all' ? 'all' : (parseInt(req.query.bulan, 10) || (now.getMonth() + 1));
     const tahunFilter = parseInt(req.query.tahun, 10) || tahunAktif;
@@ -4307,7 +4348,7 @@ router.get('/setoran-daerah/cetak-rekap', ensureSetoranDaerahContext, async (req
       : null;
     const lembaga = lembagaFresh || (ctxLembaga && (ctxLembaga.get ? ctxLembaga.get({ plain: true }) : ctxLembaga)) || null;
 
-    const tahunAktif = getTahunAktifInt(pengaturan);
+    const tahunAktif = getTahunAktifInt(pengaturan, req);
     const now = new Date();
     const bulanFilter = req.query.bulan === 'all' ? 'all' : (parseInt(req.query.bulan, 10) || (now.getMonth() + 1));
     const tahunFilter = parseInt(req.query.tahun, 10) || tahunAktif;
@@ -5051,7 +5092,7 @@ router.get('/anggota', isLoggedIn, async (req, res) => {
       return res.redirect('/lembaga-admin');
     }
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
     const isSenkom = isSenkomLembaga(lembagaData);
     const isLdii = isLdiiLembaga(lembagaData) && access.isCentral;
@@ -5888,7 +5929,7 @@ router.post('/anggota/import-excel', isLoggedIn, (req, res) => {
       const isSenkom = isSenkomLembaga(lembagaData);
 
       const pengaturan = await getCachedPengaturan();
-      const tahunAktifInt = getTahunAktifInt(pengaturan);
+      const tahunAktifInt = getTahunAktifInt(pengaturan, req);
       const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
       const modeUpdateDuplikat = String(req.body.mode_duplikat || 'update').trim() === 'update';
 
@@ -6698,7 +6739,7 @@ router.get('/anggota/smartcard', isLoggedIn, async (req, res) => {
     if (!lembagaId) return res.redirect('/lembaga-admin');
 
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
     const isSenkom = isSenkomLembaga(lembagaData);
     const access = resolveAnggotaAccess(user);
@@ -6979,13 +7020,16 @@ router.get('/anggota/presensi', isLoggedIn, async (req, res) => {
     if (!lembagaId) return res.redirect('/lembaga-admin');
 
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
     const isSenkom = isSenkomLembaga(lembagaData);
     const access = resolveAnggotaAccess(user);
 
     const semuaBidang = await ambilDaftarBidangLembaga(lembagaId, tahunAktifInt);
-    const whereKegiatan = { lembagaId };
+    const whereKegiatan = {
+      lembagaId,
+      tanggal: { [Op.like]: `${tahunAktifInt}%` }
+    };
     if (access.lockedBidangId !== null) {
       whereKegiatan.bidangId = access.lockedBidangId;
     }
@@ -7579,7 +7623,7 @@ router.get('/anggota/rekap', isLoggedIn, async (req, res) => {
     if (!lembagaId) return res.redirect('/lembaga-admin');
 
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembagaData = await Lembaga.findByPk(lembagaId, { attributes: LEMBAGA_LIGHT_ATTRIBUTES });
     const access = resolveAnggotaAccess(user);
 
@@ -7802,7 +7846,7 @@ router.get('/anggota/rekap/export-excel', isLoggedIn, async (req, res) => {
     }
 
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembaga = await Lembaga.findByPk(lembagaId, { attributes: ['nama_organisasi'] });
     const tahunFilter = String(req.query.tahun || tahunAktifInt).trim();
 
@@ -7947,7 +7991,7 @@ router.get('/anggota/cetak-daftar-hadir', isLoggedIn, async (req, res) => {
     }
 
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembagaData = await Lembaga.findByPk(lembagaId);
     const isSenkom = isSenkomLembaga(lembagaData);
     const isLdii = isLdiiLembaga(lembagaData) && access.isCentral;
@@ -8178,7 +8222,7 @@ router.get('/anggota/cetak-daftar-hadir/export-excel', isLoggedIn, async (req, r
     }
 
     const pengaturan = await getCachedPengaturan();
-    const tahunAktifInt = getTahunAktifInt(pengaturan);
+    const tahunAktifInt = getTahunAktifInt(pengaturan, req);
     const lembagaData = await Lembaga.findByPk(lembagaId);
     const isSenkom = isSenkomLembaga(lembagaData);
     const isLdii = isLdiiLembaga(lembagaData);

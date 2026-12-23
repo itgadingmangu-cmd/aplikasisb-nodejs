@@ -229,8 +229,9 @@
             <% const _bidSb = String((typeof userSession !== 'undefined' && userSession && userSession.nama_bidang) || '').trim().toLowerCase(); %>
             <% const _isWakilBendaharaSb = _roleSb === 'wakil_bendahara' || (_jabSb.includes('wakil') && _jabSb.includes('bendahara')) || (_bidSb.includes('wakil') && _bidSb.includes('bendahara')); %>
             <% const _canSetoranDaerahSb = _isLdiiSb && (_isAdminStruktural || _isBendaharaUtama || _isWakilBendaharaSb || _isKetua); %>
+            <% const _isBendaharaPrioritas = (_isBendaharaUtama || _isWakilBendaharaSb); %>
             <% if (_canSetoranDaerahSb) { %>
-                <li class="nav-item mb-1">
+                <li class="nav-item mb-1" style="<%= _isBendaharaPrioritas ? 'order: -2;' : '' %>">
                     <a href="#setoranDaerahSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
                         <span><i class="fas fa-receipt me-2"></i> Setoran Daerah</span>
                         <i class="fas fa-chevron-down small"></i>
@@ -270,7 +271,7 @@
             <% } %>
 
             <!-- MENU KEUANGAN & LAPORAN -->
-            <li class="nav-item mb-1">
+            <li class="nav-item mb-1" style="<%= _isBendaharaPrioritas ? 'order: -1;' : '' %>">
                 <a href="#keuanganSubmenu" data-bs-toggle="collapse" class="nav-link text-white d-flex justify-content-between align-items-center text-decoration-none">
                     <span><i class="fas fa-wallet me-2"></i> Keuangan & Laporan</span>
                     <i class="fas fa-chevron-down small"></i>

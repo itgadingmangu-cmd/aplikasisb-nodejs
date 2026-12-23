@@ -9,7 +9,7 @@ const { Pengaturan, Proker, Bidang } = require('../models');
 router.use(async (req, res, next) => {
     try {
         const pengaturan = await Pengaturan.findOne() || { tahun_aktif: 2026 };
-        req.tahunAktif = parseInt(pengaturan.tahun_aktif, 10);
+        req.tahunAktif = (req.session && parseInt(req.session.tahunPilihan, 10)) ? parseInt(req.session.tahunPilihan, 10) : parseInt(pengaturan.tahun_aktif, 10);
         next();
     } catch (err) {
         req.tahunAktif = 2026;
