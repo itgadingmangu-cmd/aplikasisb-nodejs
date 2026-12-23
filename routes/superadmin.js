@@ -197,9 +197,26 @@ router.post('/wa-gateway/api/logout', async function(req, res) {
 router.post('/wa-gateway/api/test-send', async function(req, res) {
   try {
     var body = req.body || {};
-    var waHelper = require('../utils/waHelper');
-    var result = await waHelper.sendWA(body.phone, body.message);
-    return res.json({ ok: !!(result && result.ok), message: result && result.error ? result.error : 'OK' });
+    var phone = String(body.phone || '').trim();
+    var message = String(body.message || '').trim();
+    if (!phone || !message) {
+      return res.json({ ok: false, message: 'Nomor dan pesan wajib diisi.' });
+    }
+    var digits = phone.replace(/\D/g, '');
+    if (!digits) {
+      return res.json({ ok: false, message: 'Format nomor tidak valid.' });
+    }
+    if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+    else if (digits.startsWith('8')) digits = '62' + digits;
+    var chatId = digits + '@c.us';
+    var cfg = getWahaConfig();
+    var r = await fetch(cfg.baseUrl + '/api/sendText', {
+      method: 'POST',
+      headers: { 'X-Api-Key': cfg.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session: cfg.session, chatId: chatId, text: message })
+    });
+    var text = await r.text();
+    return res.json({ ok: r.ok, message: r.ok ? 'OK' : ('HTTP ' + r.status + ': ' + text) });
   } catch (err) {
     return res.json({ ok: false, message: err.message });
   }
