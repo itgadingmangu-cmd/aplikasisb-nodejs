@@ -124,6 +124,15 @@
         </div>
       </div>
 
+      <% if (typeof isTahunTerkunci !== 'undefined' && isTahunTerkunci) { %>
+      <div id="bannerKunciPemorsian" class="alert alert-warning border-warning shadow-sm d-flex align-items-center mb-3" role="alert">
+        <i class="fas fa-lock fa-lg me-3 text-warning"></i>
+        <div>
+          <strong>Pemorsian & RAB Tahun <%= (typeof tahunAktifSesi !== 'undefined' ? tahunAktifSesi : '') %> Terkunci.</strong>
+          Data pemorsian sudah disahkan oleh Superadmin dan saat ini bersifat <em>read-only</em> (tidak dapat diubah).
+        </div>
+      </div>
+      <% } %>
       <form action="/lembaga-admin/setoran-daerah/pemorsian" method="POST" id="formPemorsian">
         <input type="hidden" name="tahun" value="<%= tahunDipilih %>">
 
@@ -1021,5 +1030,17 @@
       });
     })();
   </script>
+
+<% if (typeof isTahunTerkunci !== 'undefined' && isTahunTerkunci) { %>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('formPemorsian');
+    if (!form) return;
+    form.querySelectorAll('input, select, textarea, button[type="submit"]').forEach(el => {
+      el.setAttribute('disabled', 'disabled');
+    });
+  });
+</script>
+<% } %>
 </body>
 </html>

@@ -1315,7 +1315,7 @@ app.post('/siklus-ta/sinkronisasi', isAuthenticated, isSuperAdmin, async (req, r
                 });
 
                 if (typeof User !== 'undefined' && User) {
-                    await User.update(
+                    /* GUARD_FUTURE_SYNC_USER */ if (Number(tahunBaru) <= Number((await getCachedGlobalSetting()).tahun_aktif || 0)) await User.update(
                         { id_bidang: bidangBaru.id },
                         {
                             where: {

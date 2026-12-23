@@ -153,5 +153,23 @@
 
     <!-- Bootstrap 5 JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<% if (typeof isTahunTerkunci !== 'undefined' && isTahunTerkunci && typeof proker !== 'undefined' && proker && String(proker.jenis || 'Reguler').toLowerCase() !== 'insidentil') { %>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const container = document.querySelector('.container-fluid, .main-content, main') || document.body;
+    const banner = document.createElement('div');
+    banner.id = 'bannerKunciRab';
+    banner.className = 'alert alert-warning border-warning shadow-sm d-flex align-items-center mb-3';
+    banner.innerHTML = '<i class="fas fa-lock fa-lg me-3 text-warning"></i><div><strong>RAB Program Kerja Reguler Terkunci.</strong> Rincian anggaran ini sudah disahkan oleh Superadmin sehingga tidak dapat ditambah, diubah, atau dihapus.</div>';
+    container.prepend(banner);
+    document.querySelectorAll('a[href*="/proker/rab/edit/"], a[href*="/proker/rab/hapus/"], form[action*="/proker/rab/tambah/"] button[type="submit"]').forEach(el => {
+      el.classList.add('disabled', 'opacity-50');
+      el.setAttribute('disabled', 'disabled');
+      el.style.pointerEvents = 'none';
+    });
+  });
+</script>
+<% } %>
 </body>
 </html>

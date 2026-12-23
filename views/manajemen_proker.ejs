@@ -209,5 +209,18 @@
 
     <!-- Bootstrap 5 JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<% if (typeof isTahunTerkunci !== 'undefined' && isTahunTerkunci) { %>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const container = document.querySelector('.container-fluid, .main-content, main') || document.body;
+    const banner = document.createElement('div');
+    banner.id = 'bannerKunciProker';
+    banner.className = 'alert alert-warning border-warning shadow-sm d-flex align-items-center mb-3';
+    banner.innerHTML = '<i class="fas fa-lock fa-lg me-3 text-warning"></i><div><strong>Anggaran & Proker Reguler Terkunci oleh Superadmin.</strong> Proker Reguler tidak dapat diedit/dihapus. Penambahan program kerja baru otomatis tercatat sebagai <strong>Insidentil</strong>.</div>';
+    container.prepend(banner);
+  });
+</script>
+<% } %>
 </body>
 </html>
