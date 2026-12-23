@@ -329,63 +329,7 @@
                     </div>
                 <% } %>
 
-                <!-- Kartu Diagnostik & Test Migrasi 2027: HANYA TAMPIL DI SISI ADMIN -->
-                <% if (isAdminStrukturalView) { %>
-                    <div class="row g-3 mb-4">
-                        <div class="col-12">
-                            <div class="card p-3 bg-white border-start border-primary border-4 shadow-sm">
-                                <div class="row align-items-center">
-                                    <div class="col-md-7 mb-2 mb-md-0">
-                                        <a href="/lembaga-admin/diagnostik/cek" class="text-decoration-none">
-                                            <div class="d-flex align-items-center">
-                                                <div class="icon-box bg-primary bg-opacity-10 text-primary fs-4 me-3">
-                                                    <i class="fas fa-landmark"></i>
-                                                </div>
-                                                <div>
-                                                    <span class="text-muted small d-block">
-                                                        Lembaga Aktif <i class="fas fa-hand-pointer ms-1 small"></i>
-                                                    </span>
-                                                    <h5 class="fw-bold text-dark mb-0 text-truncate" title="<%= (typeof lembagaData !== 'undefined' && lembagaData) ? lembagaData.nama_organisasi : 'Lembaga' %>">
-                                                        <%= (typeof lembagaData !== 'undefined' && lembagaData) ? lembagaData.nama_organisasi : 'Lembaga' %>
-                                                    </h5>
-                                                    <small class="text-muted" style="font-size: 0.7rem;">Klik untuk tes modul OK</small>
-                                                </div>
-                                            </div>
-                                        </a>
-                                    </div>
-                                    <div class="col-md-5 text-md-end">
-                                        <button type="button" id="btnTestMigrasi" class="btn btn-outline-primary shadow-sm py-2 px-3 fw-bold w-100 w-md-auto">
-                                            <i class="fas fa-stethoscope me-2"></i> Jalankan Test Migrasi 2027
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Skrip Penanganan Klik Tombol Test Migrasi -->
-                    <script>
-                    (function() {
-                        const btnMigrasi = document.getElementById('btnTestMigrasi');
-                        if (!btnMigrasi) return;
-                        btnMigrasi.addEventListener('click', async function() {
-                            try {
-                                let response = await fetch('/lembaga-admin/diagnostik/test-migrasi-2027');
-                                let result = await response.json();
-
-                                if (result.status === 'OK') {
-                                    alert("SUKSES: " + result.pesan + "\nTahun Aktif: " + result.data_lembaga.tahun_aktif);
-                                } else {
-                                    alert("PERINGATAN: " + result.pesan + "\nStatus Validasi:\n- Tahun Aktif 2027: " + result.validasi_aturan.tahun_aktif_2027 + "\n- Bidang Termigrasi: " + result.validasi_aturan.bidang_termigrasi + "\n- RAB Nominal 0: " + result.validasi_aturan.rab_nominal_nol_strict + "\n- Proposal Clean State: " + result.validasi_aturan.proposal_clean_state);
-                                }
-                            } catch (error) {
-                                console.error("Gagal menjalankan test migrasi:", error);
-                                alert("Terjadi kesalahan pada sistem saat menjalankan diagnostik.");
-                            }
-                        });
-                    })();
-                    </script>
-                <% } %>
+                
 
                 <!-- 1. Kartu Statistik & Dashboard Eksekutif Keuangan -->
                 <div class="row g-3 mb-4">
