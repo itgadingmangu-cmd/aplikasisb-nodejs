@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WA Gateway - Superadmin</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <style>
+    body { background: #f4f6f9; }
+    .qr-box { min-height: 270px; display: flex; align-items: center; justify-content: center; background: #fff; border: 2px dashed #dee2e6; border-radius: 12px; }
+    .qr-box img { max-width: 260px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<nav class="navbar navbar-dark bg-primary shadow-sm mb-4">
+  <div class="container">
+    <span class="navbar-brand fw-bold"><i class="bi bi-whatsapp me-2"></i>WA Gateway Pusat (Superadmin)</span>
+    <a href="/" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left me-1"></i>Kembali ke Dashboard</a>
+  </div>
+</nav>
+
+<div class="container pb-5">
+  <div class="row g-4">
+    <!-- KIRI: STATUS & SCAN QR -->
+    <div class="col-lg-6">
+      <div class="card shadow-sm border-0 h-100">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+          <h6 class="mb-0 fw-bold"><i class="bi bi-qr-code-scan me-2 text-success"></i>Status Koneksi & Scan QR</h6>
+          <span id="badgeStatus" class="badge bg-secondary">Memuat...</span>
+        </div>
+        <div class="card-body text-center">
+          <div id="infoAkun" class="alert alert-light border small text-start mb-3">
+            <div><strong>Sesi:</strong> <span id="lblSession"><%= sessionName %></span></div>
+            <div><strong>Status WAHA:</strong> <span id="lblStatus">-</span></div>
+            <div><strong>Nomor Bot:</strong> <span id="lblMe">-</span></div>
+          </div>
+
+          <div class="qr-box mb-3 p-3" id="qrContainer">
+            <span class="text-muted small">Memeriksa status sesi WAHA...</span>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 justify-content-center">
+            <button class="btn btn-success btn-sm" onclick="aksiSesi('start')"><i class="bi bi-play-fill me-1"></i>Start Sesi</button>
+            <button class="btn btn-outline-primary btn-sm" onclick="refreshAll()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Status / QR</button>
+            <button class="btn btn-outline-warning btn-sm" onclick="aksiSesi('restart')"><i class="bi bi-bootstrap-reboot me-1"></i>Restart</button>
+            <button class="btn btn-outline-danger btn-sm" onclick="if(confirm('Yakin logout nomor WA bot?')) aksiSesi('logout')"><i class="bi bi-box-arrow-right me-1"></i>Logout</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KANAN: TES KIRIM PESAN -->
+    <div class="col-lg-6">
+      <div class="card shadow-sm border-0 h-100">
+        <div class="card-header bg-white py-3">
+          <h6 class="mb-0 fw-bold"><i class="bi bi-send-check me-2 text-primary"></i>Tes Kirim Pesan WhatsApp</h6>
+        </div>
+        <div class="card-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Nomor WhatsApp Tujuan</label>
+            <input type="text" id="testPhone" class="form-control" placeholder="Contoh: 081234567890">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Isi Pesan Uji Coba</label>
+            <textarea id="testMsg" class="form-control" rows="4">Halo, ini pesan uji coba dari WA Gateway Pusat SISPRO.</textarea>
+          </div>
+          <button class="btn btn-primary w-100" id="btnTestSend" onclick="kirimTes()">
+            <i class="bi bi-send me-1"></i>Kirim Pesan Uji Coba
+          </button>
+          <div id="testResult" class="mt-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+async function refreshAll() {
+  const badge = document.getElementById('badgeStatus');
+  const lblStatus = document.getElementById('lblStatus');
+  const lblMe = document.getElementById('lblMe');
+  const qrBox = document.getElementById('qrContainer');
+
+  try {
+    const r = await fetch('/superadmin/wa-gateway/api/status');
+    const data = await r.json();
+
+    if (!data.ok) {
+      badge.className = 'badge bg-danger';
+      badge.textContent = 'OFFLINE / ERROR';
+      lblStatus.textContent = data.message || 'Tidak terhubung ke WAHA';
+      lblMe.textContent = '-';
+      qrBox.innerHTML = '<div class="text-danger small">' + (data.message || 'Gagal menghubungi WAHA') + '</div>';
+      return;
+    }
+
+    const st = data.status || 'STOPPED';
+    lblStatus.textContent = st;
+    lblMe.textContent = data.me ? (data.me.pushName ? data.me.pushName + ' (' + data.me.id + ')' : data.me.id) : '-';
+
+    if (st === 'WORKING') {
+      badge.className = 'badge bg-success';
+      badge.textContent = 'TERHUBUNG (WORKING)';
+      qrBox.innerHTML = '<div class="text-success"><i class="bi bi-check-circle-fill fs-1 d-block mb-2"></i><strong>WhatsApp Bot Terhubung & Siap Kirim!</strong></div>';
+    } else if (st === 'SCAN_QR_CODE') {
+      badge.className = 'badge bg-warning text-dark';
+      badge.textContent = 'MENUNGGU SCAN QR';
+      await loadQR();
+    } else {
+      badge.className = 'badge bg-secondary';
+      badge.textContent = st;
+      qrBox.innerHTML = '<div class="text-muted small">Sesi belum aktif (<b>' + st + '</b>). Klik tombol <b>Start Sesi</b> di bawah untuk memunculkan QR.</div>';
+    }
+  } catch (err) {
+    badge.className = 'badge bg-danger';
+    badge.textContent = 'ERROR';
+    qrBox.innerHTML = '<div class="text-danger small">' + err.message + '</div>';
+  }
+}
+
+async function loadQR() {
+  const qrBox = document.getElementById('qrContainer');
+  qrBox.innerHTML = '<span class="text-muted small">Mengambil QR Code...</span>';
+  const r = await fetch('/superadmin/wa-gateway/api/qr');
+  const data = await r.json();
+  if (data.ok && data.qr) {
+    qrBox.innerHTML = '<div><img src="' + data.qr + '" alt="QR WhatsApp"><div class="small text-muted mt-2">Scan lewat WhatsApp → Perangkat Tertaut</div></div>';
+  } else {
+    qrBox.innerHTML = '<div class="text-warning small">' + (data.message || 'QR belum siap, klik Refresh beberapa detik lagi.') + '</div>';
+  }
+}
+
+async function aksiSesi(aksi) {
+  const qrBox = document.getElementById('qrContainer');
+  qrBox.innerHTML = '<span class="text-muted small">Memproses ' + aksi + '...</span>';
+  await fetch('/superadmin/wa-gateway/api/' + aksi, { method: 'POST' });
+  setTimeout(refreshAll, 2000);
+}
+
+async function kirimTes() {
+  const phone = document.getElementById('testPhone').value.trim();
+  const message = document.getElementById('testMsg').value.trim();
+  const resBox = document.getElementById('testResult');
+  if (!phone || !message) {
+    resBox.innerHTML = '<div class="alert alert-warning py-2 small">Nomor dan pesan wajib diisi.</div>';
+    return;
+  }
+  const btn = document.getElementById('btnTestSend');
+  btn.disabled = true;
+  resBox.innerHTML = '<div class="alert alert-info py-2 small">Mengirim pesan...</div>';
+  try {
+    const r = await fetch('/superadmin/wa-gateway/api/test-send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone, message })
+    });
+    const data = await r.json();
+    if (data.ok) {
+      resBox.innerHTML = '<div class="alert alert-success py-2 small">Berhasil terkirim! Cek WhatsApp tujuan.</div>';
+    } else {
+      resBox.innerHTML = '<div class="alert alert-danger py-2 small">Gagal: ' + (data.message || 'Error tidak diketahui') + '</div>';
+    }
+  } catch (e) {
+    resBox.innerHTML = '<div class="alert alert-danger py-2 small">Error: ' + e.message + '</div>';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+refreshAll();
+setInterval(() => {
+  const st = document.getElementById('lblStatus').textContent;
+  if (st === 'SCAN_QR_CODE' || st === 'STARTING') refreshAll();
+}, 8000);
+</script>
+</body>
+</html>
