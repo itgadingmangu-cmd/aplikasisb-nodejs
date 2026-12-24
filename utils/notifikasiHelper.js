@@ -54,12 +54,13 @@ function normalizeNamaBasic(nama) {
 function normalizeNamaLoose(nama) {
   let s = String(nama || '').toLowerCase();
   s = s.split(',')[0];
-  s = s.replace(/\./g, ' ');
+  s = s.replace(/[().]/g, ' ');
   s = s.replace(/\s+/g, ' ').trim();
+  const prefixRe = /^(h|hj|kh|k h|ust|ustadz|ustadzah|dr|drs|dra|ir|prof|apt|akp|purn|akbp|kompol|iptu|ipda|aiptu|aipda|bripka|brigadir|briptu|bripda|kombes|brigjen|mayjen|letjen|irjen|kol|kolonel|letkol|mayor|kapten|lettu|letda|peltu|pelda|serma|serka|sertu|serda|kopka|koptu|kopda|praka|pratu|prada|pol|tni)\s+/i;
   let prev;
   do {
     prev = s;
-    s = s.replace(/^(h|hj|kh|k h|ust|ustadz|ustadzah|dr|drs|dra|ir|prof|apt)\s+/i, '');
+    s = s.replace(prefixRe, '');
   } while (s !== prev);
   s = s.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
   return s;
@@ -118,28 +119,55 @@ async function findLdiiLembaga() {
 async function getPembinaSyncInfo(lembagaObj) {
   if (!Anggota) return { anggotaList: [], syncMap: {} };
   const ldii = await findLdiiLembaga();
-  const sourceLembagaId = (ldii && ldii.id) || (lembagaObj && lembagaObj.id) || null;
-  if (!sourceLembagaId) return { anggotaList: [], syncMap: {} };
+  const activeId = (lembagaObj && lembagaObj.id) ? Number(lembagaObj.id) : null;
+  const ldiiId = (ldii && ldii.id) ? Number(ldii.id) : null;
+  const queryIds = Array.from(new Set([ldiiId, activeId].filter(Boolean)));
+  if (queryIds.length === 0) return { anggotaList: [], syncMap: {} };
 
-  const anggotaList = await Anggota.findAll({
-    where: { lembagaId: sourceLembagaId },
+  const allAnggota = await Anggota.findAll({
+    where: { lembagaId: { [Op.in]: queryIds } },
     attributes: ['id', 'nama_lengkap', 'no_hp', 'unsur', 'jabatan', 'lembagaId'],
     order: [['nama_lengkap', 'ASC']],
     raw: true
   });
 
+  const anggotaLdii = ldiiId ? allAnggota.filter(a => Number(a.lembagaId) === ldiiId) : [];
+  const anggotaLokal = (activeId && activeId !== ldiiId)
+    ? allAnggota.filter(a => Number(a.lembagaId) === activeId)
+    : [];
+
+  const listMap = new Map();
+  for (const a of allAnggota) {
+    const k = normalizeNamaBasic(a.nama_lengkap);
+    if (!listMap.has(k) || (!normalizeWaNumber(listMap.get(k).no_hp) && normalizeWaNumber(a.no_hp))) {
+      listMap.set(k, a);
+    }
+  }
+  const anggotaList = Array.from(listMap.values());
+
   const syncMap = {};
   if (lembagaObj) {
+    const namaLokal = String(lembagaObj.nama_organisasi || 'Lembaga Ini').trim();
     for (const f of PEMBINA_FIELDS) {
       const rawVal = String(lembagaObj[f.key] || '').trim();
       if (!rawVal) continue;
-      const match = findAnggotaByNama(anggotaList, rawVal);
-      if (!match) {
-        syncMap[f.key] = { status: 'missing', message: 'Belum ada di Daftar Anggota LDII' };
-      } else if (!normalizeWaNumber(match.no_hp)) {
-        syncMap[f.key] = { status: 'no_hp', nama: match.nama_lengkap, message: 'Ditemukan (' + match.nama_lengkap + '), tapi No. HP kosong' };
+      const mLdii = findAnggotaByNama(anggotaLdii, rawVal);
+      const mLokal = findAnggotaByNama(anggotaLokal, rawVal);
+
+      if (mLdii && normalizeWaNumber(mLdii.no_hp)) {
+        syncMap[f.key] = { status: 'ok', nama: mLdii.nama_lengkap, no_hp: mLdii.no_hp, message: 'Sinkron Anggota LDII (' + mLdii.no_hp + ')' };
+      } else if (mLokal && normalizeWaNumber(mLokal.no_hp)) {
+        syncMap[f.key] = { status: 'ok', nama: mLokal.nama_lengkap, no_hp: mLokal.no_hp, message: 'Sinkron Anggota ' + namaLokal + ' (' + mLokal.no_hp + ')' };
+      } else if (mLdii || mLokal) {
+        const found = mLdii || mLokal;
+        syncMap[f.key] = { status: 'no_hp', nama: found.nama_lengkap, message: 'Ditemukan (' + found.nama_lengkap + '), tapi No. HP kosong' };
       } else {
-        syncMap[f.key] = { status: 'ok', nama: match.nama_lengkap, no_hp: match.no_hp, message: 'Sinkron Anggota LDII (' + match.no_hp + ')' };
+        syncMap[f.key] = {
+          status: 'missing',
+          message: activeId && ldiiId && activeId !== ldiiId
+            ? 'Belum ada di Anggota LDII / ' + namaLokal
+            : 'Belum ada di Daftar Anggota LDII'
+        };
       }
     }
   }
@@ -148,45 +176,73 @@ async function getPembinaSyncInfo(lembagaObj) {
 
 async function getPembinaRecipientsForBroadcast() {
   if (!Lembaga || !Anggota) return { matched: [], missing: [] };
-  const ldii = await findLdiiLembaga();
-  if (!ldii) return { matched: [], missing: [] };
-
   const allLembagas = await Lembaga.findAll({
     attributes: ['id', 'nama_organisasi', 'pembina_lembaga', 'pembina_senkom', 'pembina_1', 'pembina_2', 'pembina_3', 'pembina_4', 'pembina_5', 'pembina_6'],
     raw: true
   });
+  const ldii = allLembagas.find(r => String(r.nama_organisasi || '').toLowerCase().includes('ldii')) || null;
+  if (!ldii) return { matched: [], missing: [] };
 
-  const namaSet = new Map();
-  const addNama = (val) => {
+  const entryMap = new Map();
+  const sourceIdsSet = new Set([Number(ldii.id)]);
+  const addNama = (val, srcLembagaId) => {
     const clean = String(val || '').trim();
     if (!clean) return;
     const k = normalizeNamaLoose(clean) || normalizeNamaBasic(clean);
-    if (k && !namaSet.has(k)) namaSet.set(k, clean);
+    if (!k) return;
+    const srcId = Number(srcLembagaId);
+    sourceIdsSet.add(srcId);
+    if (!entryMap.has(k)) {
+      entryMap.set(k, { name: clean, sourceIds: new Set([srcId]) });
+    } else {
+      entryMap.get(k).sourceIds.add(srcId);
+    }
   };
 
-  addNama(ldii.pembina_lembaga);
-  addNama(ldii.pembina_senkom);
-  for (let i = 1; i <= 6; i++) addNama(ldii['pembina_' + i]);
+  // Prioritaskan nama dari LDII sebagai nama sapaan utama
+  addNama(ldii.pembina_lembaga, ldii.id);
+  addNama(ldii.pembina_senkom, ldii.id);
+  for (let i = 1; i <= 6; i++) addNama(ldii['pembina_' + i], ldii.id);
   for (const l of allLembagas) {
-    addNama(l.pembina_senkom);
+    addNama(l.pembina_senkom, l.id);
   }
 
-  if (namaSet.size === 0) return { matched: [], missing: [] };
+  if (entryMap.size === 0) return { matched: [], missing: [] };
 
-  const anggotasLdii = await Anggota.findAll({
-    where: { lembagaId: ldii.id },
+  const anggotas = await Anggota.findAll({
+    where: { lembagaId: { [Op.in]: Array.from(sourceIdsSet) } },
     attributes: ['id', 'nama_lengkap', 'no_hp', 'lembagaId'],
     raw: true
   });
+  const byLembaga = new Map();
+  for (const a of anggotas) {
+    const lid = Number(a.lembagaId);
+    if (!byLembaga.has(lid)) byLembaga.set(lid, []);
+    byLembaga.get(lid).push(a);
+  }
 
+  const ldiiId = Number(ldii.id);
   const matched = [];
   const missing = [];
-  for (const namaPembina of namaSet.values()) {
-    const ang = findAnggotaByNama(anggotasLdii, namaPembina);
-    if (ang && normalizeWaNumber(ang.no_hp)) {
-      matched.push({ name: namaPembina, phone: ang.no_hp });
+  for (const entry of entryMap.values()) {
+    const orderIds = [ldiiId, ...Array.from(entry.sourceIds).filter(id => id !== ldiiId)];
+    let foundWithHp = null;
+    let foundAny = null;
+    for (const lid of orderIds) {
+      const ang = findAnggotaByNama(byLembaga.get(lid) || [], entry.name);
+      if (!ang) continue;
+      if (!foundAny) foundAny = ang;
+      if (normalizeWaNumber(ang.no_hp)) {
+        foundWithHp = ang;
+        break;
+      }
+    }
+    if (foundWithHp) {
+      matched.push({ name: entry.name, phone: foundWithHp.no_hp });
+    } else if (foundAny) {
+      missing.push(entry.name + ' (No. HP kosong)');
     } else {
-      missing.push(namaPembina + (ang ? ' (No. HP kosong)' : ' (belum terdaftar di Anggota LDII)'));
+      missing.push(entry.name + ' (belum terdaftar di Anggota LDII / lembaga asal)');
     }
   }
   return { matched, missing };
