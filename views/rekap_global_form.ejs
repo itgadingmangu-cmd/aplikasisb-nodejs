@@ -113,7 +113,8 @@
                                     <!-- Pembina Senkom Jombang -->
                                     <div class="col-md-6 mb-3">
                                         <label class="form-label small text-muted mb-1">Nama Pembina Senkom Jombang</label>
-                                        <input type="text" class="form-control form-control-sm" name="pembina_senkom" value="<%= lembaga.pembina_senkom || '' %>" placeholder="Masukkan nama pembina senkom...">
+                                        <input type="text" class="form-control form-control-sm" name="pembina_senkom" value="<%= lembaga.pembina_senkom || '' %>" placeholder="Masukkan nama pembina senkom..." list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_senkom']) { var _ps = pembinaSyncMap['pembina_senkom']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div><% } %>
                                     </div>
                                 </div>
 
@@ -121,22 +122,35 @@
                                 <span class="text-muted small fw-bold d-block mb-2">Slot 6 Dewan Penasihat / Pimpinan Wilayah:</span>
 
                                 <div class="mb-2">
-                                    <input type="text" class="form-control form-control-sm" name="pembina_1" value="<%= lembaga.pembina_1 || '' %>" placeholder="Pembina Jombang Kota">
+                                    <input type="text" class="form-control form-control-sm" name="pembina_1" value="<%= lembaga.pembina_1 || '' %>" placeholder="Pembina Jombang Kota" list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_1']) { var _ps = pembinaSyncMap['pembina_1']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div><% } %>
                                 </div>
                                 <div class="mb-2">
-                                    <input type="text" class="form-control form-control-sm" name="pembina_2" value="<%= lembaga.pembina_2 || '' %>" placeholder="Pembina Jombang Barat">
+                                    <input type="text" class="form-control form-control-sm" name="pembina_2" value="<%= lembaga.pembina_2 || '' %>" placeholder="Pembina Jombang Barat" list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_2']) { var _ps = pembinaSyncMap['pembina_2']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div><% } %>
                                 </div>
                                 <div class="mb-2">
-                                    <input type="text" class="form-control form-control-sm" name="pembina_3" value="<%= lembaga.pembina_3 || '' %>" placeholder="Pembina Jombang Timur">
+                                    <input type="text" class="form-control form-control-sm" name="pembina_3" value="<%= lembaga.pembina_3 || '' %>" placeholder="Pembina Jombang Timur" list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_3']) { var _ps = pembinaSyncMap['pembina_3']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div><% } %>
                                 </div>
                                 <div class="mb-2">
-                                    <input type="text" class="form-control form-control-sm" name="pembina_4" value="<%= lembaga.pembina_4 || '' %>" placeholder="Pembina Jombang Utara">
+                                    <input type="text" class="form-control form-control-sm" name="pembina_4" value="<%= lembaga.pembina_4 || '' %>" placeholder="Pembina Jombang Utara" list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_4']) { var _ps = pembinaSyncMap['pembina_4']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div><% } %>
                                 </div>
                                 <div class="mb-2">
-                                    <input type="text" class="form-control form-control-sm" name="pembina_5" value="<%= lembaga.pembina_5 || '' %>" placeholder="Pembina Jombang Selatan">
+                                    <input type="text" class="form-control form-control-sm" name="pembina_5" value="<%= lembaga.pembina_5 || '' %>" placeholder="Pembina Jombang Selatan" list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_5']) { var _ps = pembinaSyncMap['pembina_5']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div><% } %>
                                 </div>
                                 <div class="mb-4">
-                                    <input type="text" class="form-control form-control-sm" name="pembina_6" value="<%= lembaga.pembina_6 || '' %>" placeholder="Pembina Muhajir Gadingmangu">
+                                    <input type="text" class="form-control form-control-sm" name="pembina_6" value="<%= lembaga.pembina_6 || '' %>" placeholder="Pembina Muhajir Gadingmangu" list="datalistAnggotaPembina">
+                                    <% if (typeof pembinaSyncMap !== 'undefined' && pembinaSyncMap['pembina_6']) { var _ps = pembinaSyncMap['pembina_6']; %><div class="small mt-1 <%= _ps.status === 'ok' ? 'text-success' : (_ps.status === 'no_hp' ? 'text-warning' : 'text-danger') %>"><i class="fas <%= _ps.status === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle' %> me-1"></i><%= _ps.message %></div>
+                                <datalist id="datalistAnggotaPembina">
+                                    <% if (typeof pembinaAnggotaList !== 'undefined' && Array.isArray(pembinaAnggotaList)) { pembinaAnggotaList.forEach(function(a) { %>
+                                        <option value="<%= a.nama_lengkap %>"><%= a.no_hp ? ('WA: ' + a.no_hp) : 'No. HP kosong' %></option>
+                                    <% }); } %>
+                                </datalist>
+                                <div class="form-text small mb-3"><i class="fas fa-link me-1"></i>Saran nama disinkronkan dari Daftar Anggota lembaga LDII agar nomor WA Pembina otomatis menerima notifikasi Pengesahan Proker.</div>
+<% } %>
                                 </div>
 
                                 <div class="d-flex gap-2">

@@ -139,17 +139,42 @@ const prokerController = {
             await proposal.save();
 
             // /* NOTIF_AJUKAN_PROPOSAL */
-            const prokerAjukan = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'bidangId', 'tahun'] });
-            const namaProgAjukan = (prokerAjukan && prokerAjukan.nama_program) || proposal.judul_proposal || 'Program Kerja';
+            const { buildProkerTemplateVars } = require('../utils/notifikasiHelper');
+            const prokerAjukan = await Proker.findByPk(proposal.prokerId, { attributes: ['id', 'nama_program', 'bidangId', 'tahun', 'anggaran', 'waktu_pelaksanaan'] });
+            const namaProgAjukan = (prokerAjukan && prokerAjukan.nama_program) || 'Program Kerja';
+            const thnAjukan = (prokerAjukan && prokerAjukan.tahun) || new Date().getFullYear();
+            const linkAjukan = `/lembaga-admin/proker/proposal/${proposal.prokerId}`;
+            const actorAjukan = req.session.user ? req.session.user.id : null;
+            const pengajuId = proposal.userId || actorAjukan;
+            const pengajuUserAjukan = (!proposal.userId || (actorAjukan && Number(proposal.userId) === Number(actorAjukan))) ? (req.session.user || null) : null;
+            const varsAjukan = await buildProkerTemplateVars({ proposal, proker: prokerAjukan, pengajuUser: pengajuUserAjukan });
+
+            if (pengajuId) {
+                kirimNotif({
+                    lembagaId: proposal.lembagaId,
+                    userIds: [pengajuId],
+                    excludeUserId: null,
+                    judul: 'Pengajuan Proposal Berhasil Masuk',
+                    pesan: `Pengajuan proposal "${namaProgAjukan}" telah masuk dan menunggu verifikasi/review pimpinan.`,
+                    link_url: linkAjukan,
+                    kategori: 'proposal',
+                    tahun: thnAjukan,
+                    templateKey: 'pengajuan_baru_pengaju',
+                    templateVars: varsAjukan
+                });
+            }
+
             kirimNotif({
                 lembagaId: proposal.lembagaId,
                 targetRoles: ['ketua', 'admin_lembaga'],
-                excludeUserId: req.session.user ? req.session.user.id : null,
+                excludeUserId: actorAjukan,
                 judul: 'Pengajuan Proposal Baru',
                 pesan: `Proposal "${namaProgAjukan}" telah diajukan dan menunggu persetujuan Ketua.`,
-                link_url: `/lembaga-admin/proker/proposal/${proposal.prokerId}`,
+                link_url: linkAjukan,
                 kategori: 'proposal',
-                tahun: (prokerAjukan && prokerAjukan.tahun) || new Date().getFullYear()
+                tahun: thnAjukan,
+                templateKey: 'pengajuan_baru_approver',
+                templateVars: varsAjukan
             });
 
             req.session.success_msg = 'Proposal berhasil diajukan kepada Ketua/Pimpinan!';
@@ -226,11 +251,20 @@ const prokerController = {
             }
 
             // /* NOTIF_REVIEW_KETUA */
-            const prokerRev = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'bidangId', 'tahun'] });
-            const namaProgRev = (prokerRev && prokerRev.nama_program) || proposal.judul_proposal || 'Program Kerja';
+            const { buildProkerTemplateVars: buildVarsRev } = require('../utils/notifikasiHelper');
+            const prokerRev = await Proker.findByPk(proposal.prokerId, { attributes: ['id', 'nama_program', 'bidangId', 'tahun', 'anggaran', 'waktu_pelaksanaan'] });
+            const namaProgRev = (prokerRev && prokerRev.nama_program) || 'Program Kerja';
             const thnRev = (prokerRev && prokerRev.tahun) || new Date().getFullYear();
             const linkRev = `/lembaga-admin/proker/proposal/${proposal.prokerId}`;
             const actorRev = req.session.user ? req.session.user.id : null;
+            const varsRev = await buildVarsRev({
+                proposal,
+                proker: prokerRev,
+                extra: {
+                    status: String(statusBaru || 'Perlu Revisi').toUpperCase(),
+                    catatan: catatanBaru || '-'
+                }
+            });
 
             if (statusBaru === 'Disetujui') {
                 kirimNotif({
@@ -241,7 +275,9 @@ const prokerController = {
                     pesan: `Ketua menyetujui proposal "${namaProgRev}". Menunggu proses pencairan dana oleh Bendahara.`,
                     link_url: linkRev,
                     kategori: 'proposal',
-                    tahun: thnRev
+                    tahun: thnRev,
+                    templateKey: 'proposal_disetujui_bendahara',
+                    templateVars: varsRev
                 });
                 kirimNotif({
                     lembagaId: proposal.lembagaId,
@@ -252,7 +288,9 @@ const prokerController = {
                     pesan: `Proposal "${namaProgRev}" telah disetujui Ketua dan diteruskan ke Bendahara untuk pencairan.`,
                     link_url: linkRev,
                     kategori: 'proposal',
-                    tahun: thnRev
+                    tahun: thnRev,
+                    templateKey: 'proposal_disetujui_pengaju',
+                    templateVars: varsRev
                 });
             } else {
                 kirimNotif({
@@ -264,11 +302,15 @@ const prokerController = {
                     pesan: `Proposal "${namaProgRev}" memerlukan revisi. Catatan Ketua: ${catatanBaru || '-'}`,
                     link_url: linkRev,
                     kategori: 'proposal',
-                    tahun: thnRev
+                    tahun: thnRev,
+                    templateKey: 'proposal_revisi_ditolak',
+                    templateVars: varsRev
                 });
             }
 
-            req.session.success_msg = `Proposal disetujui & Konfigurasi TTD disimpan!`;
+            req.session.success_msg = statusBaru === 'Disetujui'
+                ? 'Proposal disetujui & Konfigurasi TTD disimpan!'
+                : `Proposal dikembalikan dengan status: ${statusBaru} & catatan telah dikirim.`;
             return res.redirect(`/lembaga-admin/proker/proposal/${proposal.prokerId}`);
         } catch (error) {
             console.error("ERROR REVIEW KETUA:", error);
@@ -338,11 +380,20 @@ const prokerController = {
             });
 
             // /* NOTIF_PENCAIRAN_BENDAHARA */
-            const prokerCair = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'bidangId', 'tahun'] });
-            const namaProgCair = (prokerCair && prokerCair.nama_program) || proposal.judul_proposal || 'Program Kerja';
+            const { buildProkerTemplateVars: buildVarsCair } = require('../utils/notifikasiHelper');
+            const prokerCair = await Proker.findByPk(proposal.prokerId, { attributes: ['id', 'nama_program', 'bidangId', 'tahun', 'anggaran', 'waktu_pelaksanaan'] });
+            const namaProgCair = (prokerCair && prokerCair.nama_program) || 'Program Kerja';
             const thnCair = (prokerCair && prokerCair.tahun) || new Date().getFullYear();
             const linkCair = `/lembaga-admin/proker/proposal/${proposal.prokerId}`;
             const isCair = statusBaru === 'Dana Dicairkan';
+            const varsCair = await buildVarsCair({
+                proposal,
+                proker: prokerCair,
+                extra: {
+                    status: isCair ? 'DANA DICAIRKAN' : 'PENCAIRAN DITOLAK',
+                    catatan: catatanBaru || '-'
+                }
+            });
 
             kirimNotif({
                 lembagaId: proposal.lembagaId,
@@ -356,7 +407,9 @@ const prokerController = {
                     : `Pencairan dana untuk "${namaProgCair}" ditolak Bendahara. Catatan: ${catatanBaru || '-'}`,
                 link_url: linkCair,
                 kategori: 'pencairan',
-                tahun: thnCair
+                tahun: thnCair,
+                templateKey: isCair ? 'pencairan_dicairkan' : 'pencairan_ditolak',
+                templateVars: varsCair
             });
 
             req.session.success_msg = `Keputusan keuangan berhasil dieksekusi dengan status: ${statusBaru}`;

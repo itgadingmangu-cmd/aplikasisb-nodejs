@@ -98,10 +98,6 @@ async function kirimWaSingle(rawNumber, pesan) {
   }
 }
 
-/**
- * Kirim ke banyak nomor secara berurutan dengan jeda (anti-spam/ban).
- * Jalankan secara fire-and-forget agar tidak menahan respons HTTP.
- */
 async function kirimWaBatch(numbers = [], pesan = '') {
   if (String(process.env.WA_ENABLED || 'false').toLowerCase() !== 'true') return;
   const uniqueNums = Array.from(new Set(numbers.map(normalizeWaNumber).filter(Boolean)));
@@ -116,4 +112,29 @@ async function kirimWaBatch(numbers = [], pesan = '') {
   }
 }
 
-module.exports = { normalizeWaNumber, kirimWaSingle, kirimWaBatch };
+async function kirimWaPersonalizedBatch(items = []) {
+  if (String(process.env.WA_ENABLED || 'false').toLowerCase() !== 'true') return [];
+  const seen = new Set();
+  const queue = [];
+  for (const item of items) {
+    if (!item || !item.phone || !item.text) continue;
+    const num = normalizeWaNumber(item.phone);
+    if (!num || seen.has(num)) continue;
+    seen.add(num);
+    queue.push({ number: num, text: String(item.text) });
+  }
+  if (queue.length === 0) return [];
+
+  const delayMs = Math.max(500, Number(process.env.WA_DELAY_MS || 1500));
+  const results = [];
+  for (let i = 0; i < queue.length; i++) {
+    const res = await kirimWaSingle(queue[i].number, queue[i].text);
+    results.push(res);
+    if (i < queue.length - 1) {
+      await sleep(delayMs);
+    }
+  }
+  return results;
+}
+
+module.exports = { normalizeWaNumber, kirimWaSingle, kirimWaBatch, kirimWaPersonalizedBatch };

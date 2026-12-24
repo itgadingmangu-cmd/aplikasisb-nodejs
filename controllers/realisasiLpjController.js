@@ -661,8 +661,10 @@ const realisasiLpjController = {
             }
 
             // /* NOTIF_UPLOAD_LPJ */
-            const prokerLpj = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'tahun'] });
+            const { buildProkerTemplateVars: buildVarsLpj } = require('../utils/notifikasiHelper');
+            const prokerLpj = await Proker.findByPk(proposal.prokerId, { attributes: ['id', 'nama_program', 'bidangId', 'tahun', 'anggaran', 'waktu_pelaksanaan'] });
             const namaProgLpj = (prokerLpj && prokerLpj.nama_program) || 'Program Kerja';
+            const varsLpj = await buildVarsLpj({ proposal, proker: prokerLpj });
             kirimNotif({
                 lembagaId: proposal.lembagaId,
                 targetRoles: ['bendahara', 'ketua'],
@@ -671,7 +673,9 @@ const realisasiLpjController = {
                 pesan: `Bukti nota & LPJ untuk kegiatan "${namaProgLpj}" telah diunggah dan siap direview.`,
                 link_url: `/lembaga-admin/proker/proposal/lpj/${proposalId}`,
                 kategori: 'lpj',
-                tahun: (prokerLpj && prokerLpj.tahun) || new Date().getFullYear()
+                tahun: (prokerLpj && prokerLpj.tahun) || new Date().getFullYear(),
+                templateKey: 'lpj_baru_review',
+                templateVars: varsLpj
             });
 
             req.session.success_msg = 'Laporan Pertanggungjawaban (LPJ) berhasil disimpan dan dikirim untuk direview!';
@@ -749,8 +753,18 @@ const realisasiLpjController = {
             const namaReviewer = (user && (user.nama_lengkap || user.jabatan)) || 'Pemeriksa';
 
             // /* NOTIF_REVIEW_LPJ */
-            const prokerRevLpj = await Proker.findByPk(proposal.prokerId, { attributes: ['nama_program', 'bidangId', 'tahun'] });
+            const { buildProkerTemplateVars: buildVarsRevLpj } = require('../utils/notifikasiHelper');
+            const prokerRevLpj = await Proker.findByPk(proposal.prokerId, { attributes: ['id', 'nama_program', 'bidangId', 'tahun', 'anggaran', 'waktu_pelaksanaan'] });
             const namaProgRevLpj = (prokerRevLpj && prokerRevLpj.nama_program) || 'Program Kerja';
+            const varsRevLpj = await buildVarsRevLpj({
+                proposal,
+                proker: prokerRevLpj,
+                extra: {
+                    status: nextStatus === 'Disetujui' ? 'LPJ DISETUJUI' : 'LPJ PERLU REVISI',
+                    reviewer: namaReviewer || '-',
+                    catatan: catatan || '-'
+                }
+            });
             kirimNotif({
                 lembagaId: proposal.lembagaId,
                 bidangId: prokerRevLpj ? prokerRevLpj.bidangId : null,
@@ -762,7 +776,9 @@ const realisasiLpjController = {
                     : `LPJ kegiatan "${namaProgRevLpj}" perlu revisi dari ${namaReviewer}. Catatan: ${catatan || '-'}`,
                 link_url: `/lembaga-admin/proker/proposal/lpj/${proposalId}`,
                 kategori: 'lpj',
-                tahun: (prokerRevLpj && prokerRevLpj.tahun) || new Date().getFullYear()
+                tahun: (prokerRevLpj && prokerRevLpj.tahun) || new Date().getFullYear(),
+                templateKey: 'lpj_review_hasil',
+                templateVars: varsRevLpj
             });
 
             req.session.success_msg = nextStatus === 'Disetujui'

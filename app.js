@@ -825,9 +825,9 @@ app.post('/siklus-ta/toggle-lock/:tahun', isAuthenticated, isSuperAdmin, async (
         req.session.success_msg = sedangTerkunci
             ? `Kunci Pemorsian & RAB Tahun ${tahunStr} berhasil DIBUKA kembali.`
             : `Pemorsian & RAB Tahun ${tahunStr} resmi DIKUNCI. Penambahan program baru otomatis menjadi Insidentil.`;
-        // /* NOTIF_LOCK_TAHUN */ Broadcast ke semua lembaga saat tahun resmi dikunci/disahkan
+        // /* NOTIF_LOCK_TAHUN */ Broadcast ke semua lembaga + Pembina LDII saat tahun resmi dikunci/disahkan
         if (!sedangTerkunci) {
-            const { kirimNotif } = require('./utils/notifikasiHelper');
+            const { kirimNotif, formatWaktuWIB } = require('./utils/notifikasiHelper');
             kirimNotif({
                 lembagaId: null,
                 targetRoles: ['semua'],
@@ -836,7 +836,14 @@ app.post('/siklus-ta/toggle-lock/:tahun', isAuthenticated, isSuperAdmin, async (
                 pesan: `Anggaran & Program Kerja Tahun ${tahunStr} telah dikunci/disahkan oleh Pimpinan Pusat. Bidang kini dapat mulai mengajukan proposal kegiatan.`,
                 link_url: '/lembaga-admin/proker',
                 kategori: 'proker',
-                tahun: Number(tahunStr)
+                tahun: Number(tahunStr),
+                templateKey: 'pengesahan_proker',
+                includePembina: true,
+                templateVars: {
+                    tahun: String(tahunStr),
+                    status: 'Terkunci / Disahkan (Proker baru otomatis menjadi Insidentil)',
+                    waktu: formatWaktuWIB()
+                }
             });
         }
         return res.redirect(req.get('Referer') || '/');

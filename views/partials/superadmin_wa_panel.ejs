@@ -1,58 +1,133 @@
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div>
     <h2 class="fw-bold mb-1"><i class="fab fa-whatsapp text-success me-2"></i>WA Gateway Pusat</h2>
-    <p class="text-muted mb-0">Kelola koneksi nomor WhatsApp bot pusat untuk notifikasi seluruh lembaga.</p>
+    <p class="text-muted mb-0">Kelola koneksi bot WhatsApp dan redaksi pesan otomatis Program Kerja langsung dari panel ini.</p>
   </div>
   <span id="waGwBadgeStatus" class="badge bg-secondary fs-6 px-3 py-2">Memuat...</span>
 </div>
 
-<div class="row g-4">
-  <div class="col-lg-6">
-    <div class="card border-0 shadow-sm h-100">
-      <div class="card-header bg-white py-3 fw-bold">
-        <i class="fas fa-qrcode me-2 text-success"></i>Status Koneksi & Scan QR
+<ul class="nav nav-tabs mb-4" id="waGwSubTabs" role="tablist">
+  <li class="nav-item" role="presentation">
+    <button class="nav-link active fw-semibold" id="waSubTabKoneksiBtn" data-bs-toggle="tab" data-bs-target="#waSubPaneKoneksi" type="button" role="tab">
+      <i class="fas fa-plug me-1"></i>Koneksi & Tes Kirim
+    </button>
+  </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link fw-semibold" id="waSubTabTemplateBtn" data-bs-toggle="tab" data-bs-target="#waSubPaneTemplate" type="button" role="tab">
+      <i class="fas fa-file-alt me-1"></i>Template Redaksi Pesan
+    </button>
+  </li>
+</ul>
+
+<div class="tab-content">
+  <!-- SUB-TAB 1: KONEKSI & TES KIRIM -->
+  <div class="tab-pane fade show active" id="waSubPaneKoneksi" role="tabpanel">
+    <div class="row g-4">
+      <div class="col-lg-6">
+        <div class="card border-0 shadow-sm h-100">
+          <div class="card-header bg-white py-3 fw-bold">
+            <i class="fas fa-qrcode me-2 text-success"></i>Status Koneksi & Scan QR
+          </div>
+          <div class="card-body text-center">
+            <div class="alert alert-light border small text-start mb-3">
+              <div><strong>Sesi:</strong> <span id="waGwLblSession">default</span></div>
+              <div><strong>Status WAHA:</strong> <span id="waGwLblStatus">-</span></div>
+              <div><strong>Nomor Bot:</strong> <span id="waGwLblMe">-</span></div>
+            </div>
+
+            <div id="waGwQrContainer" class="mb-3 p-3 d-flex align-items-center justify-content-center bg-white border rounded-3" style="min-height: 245px; border-style: dashed !important;">
+              <span class="text-muted small">Klik menu ini untuk memuat status sesi WAHA...</span>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 justify-content-center">
+              <button type="button" class="btn btn-success btn-sm" onclick="waGwAksiSesi('start')"><i class="fas fa-play me-1"></i>Start Sesi</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="waGwAksiSesi('reset')"><i class="fas fa-sync-alt me-1"></i>Reset Sesi</button>
+              <button type="button" class="btn btn-outline-primary btn-sm" onclick="waGwRefreshAll()"><i class="fas fa-redo me-1"></i>Refresh QR</button>
+              <button type="button" class="btn btn-outline-warning btn-sm" onclick="waGwAksiSesi('restart')"><i class="fas fa-power-off me-1"></i>Restart</button>
+              <button type="button" class="btn btn-outline-danger btn-sm" onclick="if(confirm('Yakin logout nomor WA bot?')) waGwAksiSesi('logout')"><i class="fas fa-sign-out-alt me-1"></i>Logout</button>
+            </div>
+            <div id="waGwActionMsg" class="mt-2 small"></div>
+          </div>
+        </div>
       </div>
-      <div class="card-body text-center">
-        <div class="alert alert-light border small text-start mb-3">
-          <div><strong>Sesi:</strong> <span id="waGwLblSession">default</span></div>
-          <div><strong>Status WAHA:</strong> <span id="waGwLblStatus">-</span></div>
-          <div><strong>Nomor Bot:</strong> <span id="waGwLblMe">-</span></div>
-        </div>
 
-        <div id="waGwQrContainer" class="mb-3 p-3 d-flex align-items-center justify-content-center bg-white border rounded-3" style="min-height: 245px; border-style: dashed !important;">
-          <span class="text-muted small">Klik menu ini untuk memuat status sesi WAHA...</span>
+      <div class="col-lg-6">
+        <div class="card border-0 shadow-sm h-100">
+          <div class="card-header bg-white py-3 fw-bold">
+            <i class="fas fa-paper-plane me-2 text-primary"></i>Tes Kirim Pesan WhatsApp
+          </div>
+          <div class="card-body">
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Nomor WhatsApp Tujuan</label>
+              <input type="text" id="waGwTestPhone" class="form-control" placeholder="Contoh: 081234567890">
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Isi Pesan Uji Coba</label>
+              <textarea id="waGwTestMsg" class="form-control" rows="5">Halo, ini pesan uji coba dari WA Gateway Pusat SISPRO.</textarea>
+            </div>
+            <button type="button" class="btn btn-primary w-100" id="waGwBtnTestSend" onclick="waGwKirimTes()">
+              <i class="fas fa-paper-plane me-1"></i>Kirim Pesan Uji Coba
+            </button>
+            <div id="waGwTestResult" class="mt-3"></div>
+          </div>
         </div>
-
-        <div class="d-flex flex-wrap gap-2 justify-content-center">
-          <button type="button" class="btn btn-success btn-sm" onclick="waGwAksiSesi('start')"><i class="fas fa-play me-1"></i>Start Sesi</button>
-          <button type="button" class="btn btn-danger btn-sm" onclick="waGwAksiSesi('reset')"><i class="fas fa-sync-alt me-1"></i>Reset Sesi</button>
-          <button type="button" class="btn btn-outline-primary btn-sm" onclick="waGwRefreshAll()"><i class="fas fa-redo me-1"></i>Refresh QR</button>
-          <button type="button" class="btn btn-outline-warning btn-sm" onclick="waGwAksiSesi('restart')"><i class="fas fa-power-off me-1"></i>Restart</button>
-          <button type="button" class="btn btn-outline-danger btn-sm" onclick="if(confirm('Yakin logout nomor WA bot?')) waGwAksiSesi('logout')"><i class="fas fa-sign-out-alt me-1"></i>Logout</button>
-        </div>
-        <div id="waGwActionMsg" class="mt-2 small"></div>
       </div>
     </div>
   </div>
 
-  <div class="col-lg-6">
-    <div class="card border-0 shadow-sm h-100">
-      <div class="card-header bg-white py-3 fw-bold">
-        <i class="fas fa-paper-plane me-2 text-primary"></i>Tes Kirim Pesan WhatsApp
+  <!-- SUB-TAB 2: TEMPLATE REDAKSI PESAN -->
+  <div class="tab-pane fade" id="waSubPaneTemplate" role="tabpanel">
+    <div class="alert alert-info py-2 small mb-3">
+      <i class="fas fa-info-circle me-1"></i>Perubahan redaksi tersimpan di database dan langsung berlaku untuk pengiriman berikutnya tanpa perlu restart server. Klik kode <code>{{variabel}}</code> untuk menyisipkan ke posisi kursor.
+    </div>
+    <div class="row g-3">
+      <div class="col-lg-4">
+        <div class="card border-0 shadow-sm h-100">
+          <div class="card-header bg-white py-2 fw-bold small">
+            <i class="fas fa-list me-1 text-success"></i>Daftar Template Program Kerja
+          </div>
+          <div class="list-group list-group-flush" id="waTplList" style="max-height: 580px; overflow-y: auto;">
+            <div class="p-3 text-muted small">Memuat daftar template...</div>
+          </div>
+        </div>
       </div>
-      <div class="card-body">
-        <div class="mb-3">
-          <label class="form-label fw-semibold">Nomor WhatsApp Tujuan</label>
-          <input type="text" id="waGwTestPhone" class="form-control" placeholder="Contoh: 081234567890">
+
+      <div class="col-lg-8">
+        <div class="card border-0 shadow-sm">
+          <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+            <div>
+              <div class="fw-bold" id="waTplTitle">Pilih template di sebelah kiri</div>
+              <div class="small text-muted" id="waTplDesc"></div>
+            </div>
+            <span id="waTplBadge" class="badge bg-secondary">-</span>
+          </div>
+          <div class="card-body">
+            <div class="mb-2">
+              <div class="small fw-semibold text-muted mb-1">Variabel tersedia (klik untuk menyisipkan):</div>
+              <div id="waTplPlaceholders" class="d-flex flex-wrap gap-1"></div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label small fw-semibold mb-1">Redaksi Pesan WhatsApp</label>
+              <textarea id="waTplBody" class="form-control font-monospace small" rows="13" dir="auto" placeholder="Memuat..." oninput="waTplUpdatePreview()"></textarea>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+              <button type="button" class="btn btn-success btn-sm px-3" id="waTplBtnSave" onclick="waTplSave()">
+                <i class="fas fa-save me-1"></i>Simpan Redaksi
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="waTplBtnReset" onclick="waTplReset()">
+                <i class="fas fa-undo me-1"></i>Reset ke Default
+              </button>
+              <span id="waTplStatusMsg" class="small ms-1"></span>
+            </div>
+
+            <div class="border rounded-3 p-3" style="background: #e5ddd5;">
+              <div class="small fw-semibold text-secondary mb-2"><i class="fab fa-whatsapp text-success me-1"></i>Pratinjau Tampilan WhatsApp (Data Contoh)</div>
+              <div id="waTplPreview" class="p-3 rounded-3 shadow-sm small" style="background: #dcf8c6; white-space: pre-wrap; word-break: break-word; line-height: 1.45;" dir="auto"></div>
+            </div>
+          </div>
         </div>
-        <div class="mb-3">
-          <label class="form-label fw-semibold">Isi Pesan Uji Coba</label>
-          <textarea id="waGwTestMsg" class="form-control" rows="5">Halo, ini pesan uji coba dari WA Gateway Pusat SISPRO.</textarea>
-        </div>
-        <button type="button" class="btn btn-primary w-100" id="waGwBtnTestSend" onclick="waGwKirimTes()">
-          <i class="fas fa-paper-plane me-1"></i>Kirim Pesan Uji Coba
-        </button>
-        <div id="waGwTestResult" class="mt-3"></div>
       </div>
     </div>
   </div>
@@ -61,6 +136,19 @@
 <script>
   (function() {
     var waGwBusy = false;
+    var waTemplates = [];
+    var waSampleVars = {};
+    var waActiveTplKey = null;
+
+    function escHtml(str) {
+      var amp = String.fromCharCode(38);
+      return String(str || "")
+        .replace(/&/g, amp + "amp;")
+        .replace(/</g, amp + "lt;")
+        .replace(/>/g, amp + "gt;")
+        .replace(/"/g, amp + "quot;")
+        .replace(/'/g, amp + "#39;");
+    }
 
     window.waGwRefreshAll = async function() {
       if (waGwBusy) return;
@@ -81,7 +169,7 @@
           badge.textContent = "OFFLINE / ERROR";
           lblStatus.textContent = data.message || "Tidak terhubung ke WAHA";
           lblMe.textContent = "-";
-          qrBox.innerHTML = "<div class='text-danger small'>" + (data.message || "Gagal menghubungi WAHA") + "</div>";
+          qrBox.innerHTML = "<div class='text-danger small'>" + escHtml(data.message || "Gagal menghubungi WAHA") + "</div>";
           return;
         }
 
@@ -104,12 +192,12 @@
         } else {
           badge.className = "badge bg-secondary fs-6 px-3 py-2";
           badge.textContent = st;
-          qrBox.innerHTML = "<div class='text-muted small'>Sesi belum aktif (<b>" + st + "</b>). Klik tombol <b>Start Sesi</b> di bawah untuk memunculkan QR.</div>";
+          qrBox.innerHTML = "<div class='text-muted small'>Sesi belum aktif (<b>" + escHtml(st) + "</b>). Klik tombol <b>Start Sesi</b> di bawah untuk memunculkan QR.</div>";
         }
       } catch (err) {
         badge.className = "badge bg-danger fs-6 px-3 py-2";
         badge.textContent = "ERROR";
-        qrBox.innerHTML = "<div class='text-danger small'>" + err.message + "</div>";
+        qrBox.innerHTML = "<div class='text-danger small'>" + escHtml(err.message) + "</div>";
       }
     };
 
@@ -121,7 +209,7 @@
       if (data.ok && data.qr) {
         qrBox.innerHTML = "<div><img src='" + data.qr + "' alt='QR WhatsApp' style='max-width: 220px; border-radius: 8px;'><div class='small text-muted mt-2'>Scan lewat WhatsApp → Perangkat Tertaut</div></div>";
       } else {
-        qrBox.innerHTML = "<div class='text-warning small'>" + (data.message || "QR belum siap, klik Refresh beberapa detik lagi.") + "</div>";
+        qrBox.innerHTML = "<div class='text-warning small'>" + escHtml(data.message || "QR belum siap, klik Refresh beberapa detik lagi.") + "</div>";
       }
     };
 
@@ -129,18 +217,18 @@
       var qrBox = document.getElementById("waGwQrContainer");
       var msgBox = document.getElementById("waGwActionMsg");
       waGwBusy = true;
-      qrBox.innerHTML = "<span class='text-muted small'>Memproses " + aksi + " sesi...</span>";
+      qrBox.innerHTML = "<span class='text-muted small'>Memproses " + escHtml(aksi) + " sesi...</span>";
       msgBox.innerHTML = "";
       try {
         var r = await fetch("/superadmin/wa-gateway/api/" + aksi, { method: "POST" });
         var data = await r.json().catch(function() { return {}; });
         if (!data.ok) {
-          msgBox.innerHTML = "<span class='text-danger'>Gagal " + aksi + ": " + (data.message || data.raw || "Periksa status WAHA") + "</span>";
+          msgBox.innerHTML = "<span class='text-danger'>Gagal " + escHtml(aksi) + ": " + escHtml(data.message || data.raw || "Periksa status WAHA") + "</span>";
         } else {
-          msgBox.innerHTML = "<span class='text-success'>Berhasil memproses " + aksi + ". Memuat ulang status...</span>";
+          msgBox.innerHTML = "<span class='text-success'>Berhasil memproses " + escHtml(aksi) + ". Memuat ulang status...</span>";
         }
       } catch (err) {
-        msgBox.innerHTML = "<span class='text-danger'>Error: " + err.message + "</span>";
+        msgBox.innerHTML = "<span class='text-danger'>Error: " + escHtml(err.message) + "</span>";
       } finally {
         waGwBusy = false;
         setTimeout(window.waGwRefreshAll, 2500);
@@ -168,10 +256,153 @@
         if (data.ok) {
           resBox.innerHTML = "<div class='alert alert-success py-2 small'>Berhasil terkirim! Cek WhatsApp tujuan.</div>";
         } else {
-          resBox.innerHTML = "<div class='alert alert-danger py-2 small'>Gagal: " + (data.message || "Error tidak diketahui") + "</div>";
+          resBox.innerHTML = "<div class='alert alert-danger py-2 small'>Gagal: " + escHtml(data.message || "Error tidak diketahui") + "</div>";
         }
       } catch (e) {
-        resBox.innerHTML = "<div class='alert alert-danger py-2 small'>Error: " + e.message + "</div>";
+        resBox.innerHTML = "<div class='alert alert-danger py-2 small'>Error: " + escHtml(e.message) + "</div>";
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    // ===== SUB-TAB TEMPLATE REDAKSI PESAN =====
+    window.waTplLoadAll = async function(keepKey) {
+      var listEl = document.getElementById("waTplList");
+      if (!listEl) return;
+      try {
+        var r = await fetch("/superadmin/wa-gateway/api/templates?ts=" + Date.now(), { cache: "no-store" });
+        var data = await r.json();
+        if (!data.ok) {
+          listEl.innerHTML = "<div class='p-3 text-danger small'>" + escHtml(data.message || "Gagal memuat template.") + "</div>";
+          return;
+        }
+        waTemplates = data.templates || [];
+        waSampleVars = data.sampleVars || {};
+        renderTplList();
+        var targetKey = keepKey || waActiveTplKey || (waTemplates[0] && waTemplates[0].key);
+        if (targetKey) window.waTplSelect(targetKey);
+      } catch (err) {
+        listEl.innerHTML = "<div class='p-3 text-danger small'>" + escHtml(err.message) + "</div>";
+      }
+    };
+
+    function renderTplList() {
+      var listEl = document.getElementById("waTplList");
+      if (!listEl) return;
+      listEl.innerHTML = "";
+      waTemplates.forEach(function(tpl) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "list-group-item list-group-item-action text-start py-2" + (tpl.key === waActiveTplKey ? " active" : "");
+        btn.onclick = function() { window.waTplSelect(tpl.key); };
+        var badgeCls = tpl.isCustom ? "bg-warning text-dark" : (tpl.key === waActiveTplKey ? "bg-light text-dark" : "bg-secondary");
+        var badgeTxt = tpl.isCustom ? "Custom" : "Default";
+        btn.innerHTML = "<div class='d-flex justify-content-between align-items-start gap-2'>" +
+          "<span class='small fw-semibold'>" + escHtml(tpl.label) + "</span>" +
+          "<span class='badge " + badgeCls + "' style='font-size:0.65rem;'>" + badgeTxt + "</span>" +
+          "</div>";
+        listEl.appendChild(btn);
+      });
+    }
+
+    window.waTplSelect = function(key) {
+      var tpl = waTemplates.find(function(t) { return t.key === key; });
+      if (!tpl) return;
+      waActiveTplKey = tpl.key;
+      renderTplList();
+      document.getElementById("waTplTitle").textContent = tpl.label;
+      document.getElementById("waTplDesc").textContent = tpl.description || "";
+      var badge = document.getElementById("waTplBadge");
+      badge.className = "badge " + (tpl.isCustom ? "bg-warning text-dark" : "bg-secondary");
+      badge.textContent = tpl.isCustom ? "Custom DB" : "Default";
+      document.getElementById("waTplBody").value = tpl.body || "";
+      document.getElementById("waTplStatusMsg").textContent = "";
+
+      var phBox = document.getElementById("waTplPlaceholders");
+      phBox.innerHTML = "";
+      (tpl.placeholders || []).forEach(function(ph) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "btn btn-outline-primary btn-sm py-0 px-2 font-monospace";
+        chip.style.fontSize = "0.75rem";
+        chip.textContent = "{{" + ph + "}}";
+        chip.onclick = function() { insertPlaceholder("{{" + ph + "}}"); };
+        phBox.appendChild(chip);
+      });
+      window.waTplUpdatePreview();
+    };
+
+    function insertPlaceholder(token) {
+      var ta = document.getElementById("waTplBody");
+      var start = ta.selectionStart || 0;
+      var end = ta.selectionEnd || 0;
+      var val = ta.value;
+      ta.value = val.slice(0, start) + token + val.slice(end);
+      ta.focus();
+      ta.setSelectionRange(start + token.length, start + token.length);
+      window.waTplUpdatePreview();
+    }
+
+    window.waTplUpdatePreview = function() {
+      var raw = (document.getElementById("waTplBody") || {}).value || "";
+      var rendered = raw.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, function(_, k) {
+        return waSampleVars[k] || ("[" + k + "]");
+      });
+      var safe = escHtml(rendered).replace(/\*([^\n*]+)\*/g, "<strong>$1</strong>");
+      document.getElementById("waTplPreview").innerHTML = safe;
+    };
+
+    window.waTplSave = async function() {
+      if (!waActiveTplKey) return;
+      var body = document.getElementById("waTplBody").value;
+      var msg = document.getElementById("waTplStatusMsg");
+      var btn = document.getElementById("waTplBtnSave");
+      btn.disabled = true;
+      msg.className = "small ms-1 text-muted";
+      msg.textContent = "Menyimpan...";
+      try {
+        var r = await fetch("/superadmin/wa-gateway/api/templates/" + encodeURIComponent(waActiveTplKey), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body: body })
+        });
+        var data = await r.json();
+        if (data.ok) {
+          msg.className = "small ms-1 text-success fw-semibold";
+          msg.textContent = "Tersimpan ke database!";
+          await window.waTplLoadAll(waActiveTplKey);
+        } else {
+          msg.className = "small ms-1 text-danger";
+          msg.textContent = "Gagal: " + (data.message || "Error");
+        }
+      } catch (err) {
+        msg.className = "small ms-1 text-danger";
+        msg.textContent = "Error: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    window.waTplReset = async function() {
+      if (!waActiveTplKey) return;
+      if (!confirm("Kembalikan redaksi template ini ke format default?")) return;
+      var msg = document.getElementById("waTplStatusMsg");
+      var btn = document.getElementById("waTplBtnReset");
+      btn.disabled = true;
+      try {
+        var r = await fetch("/superadmin/wa-gateway/api/templates/" + encodeURIComponent(waActiveTplKey) + "/reset", { method: "POST" });
+        var data = await r.json();
+        if (data.ok) {
+          msg.className = "small ms-1 text-success fw-semibold";
+          msg.textContent = "Berhasil dikembalikan ke default.";
+          await window.waTplLoadAll(waActiveTplKey);
+        } else {
+          msg.className = "small ms-1 text-danger";
+          msg.textContent = "Gagal: " + (data.message || "Error");
+        }
+      } catch (err) {
+        msg.className = "small ms-1 text-danger";
+        msg.textContent = "Error: " + err.message;
       } finally {
         btn.disabled = false;
       }
@@ -186,10 +417,17 @@
           else tabBtn.click();
         }
       }
+      var tplSubBtn = document.getElementById("waSubTabTemplateBtn");
+      if (tplSubBtn) {
+        tplSubBtn.addEventListener("shown.bs.tab", function() {
+          if (waTemplates.length === 0) window.waTplLoadAll();
+        });
+      }
       setInterval(function() {
         var pane = document.getElementById("modul-wa-gateway");
+        var subKoneksi = document.getElementById("waSubPaneKoneksi");
         var lbl = document.getElementById("waGwLblStatus");
-        if (!pane || !pane.classList.contains("active") || !lbl) return;
+        if (!pane || !pane.classList.contains("active") || !subKoneksi || !subKoneksi.classList.contains("active") || !lbl) return;
         var st = lbl.textContent;
         if (st === "SCAN_QR_CODE" || st === "STARTING") window.waGwRefreshAll();
       }, 7000);

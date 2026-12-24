@@ -197,6 +197,38 @@ router.post('/wa-gateway/api/logout', async function(req, res) {
   }
 });
 
+router.get('/wa-gateway/api/templates', async function(req, res) {
+  res.set('Cache-Control', 'no-store');
+  try {
+    var waTpl = require('../utils/waTemplateHelper');
+    var templates = await waTpl.getAllTemplates();
+    return res.json({ ok: true, templates: templates, sampleVars: waTpl.SAMPLE_VARS });
+  } catch (err) {
+    return res.json({ ok: false, message: err.message });
+  }
+});
+
+router.post('/wa-gateway/api/templates/:key', async function(req, res) {
+  try {
+    var waTpl = require('../utils/waTemplateHelper');
+    var userLabel = (req.session && req.session.user && (req.session.user.username || req.session.user.nama_lengkap)) || 'superadmin';
+    var result = await waTpl.saveTemplateBody(req.params.key, req.body && req.body.body, userLabel);
+    return res.json(result);
+  } catch (err) {
+    return res.json({ ok: false, message: err.message });
+  }
+});
+
+router.post('/wa-gateway/api/templates/:key/reset', async function(req, res) {
+  try {
+    var waTpl = require('../utils/waTemplateHelper');
+    var result = await waTpl.resetTemplateBody(req.params.key);
+    return res.json(result);
+  } catch (err) {
+    return res.json({ ok: false, message: err.message });
+  }
+});
+
 router.post('/wa-gateway/api/test-send', async function(req, res) {
   try {
     var body = req.body || {};

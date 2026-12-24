@@ -2356,8 +2356,20 @@ router.get('/rekap-global', isLoggedIn, async (req, res) => {
         }
 
         const { success_msg } = popFlashMessages(req);
+        let pembinaAnggotaList = [];
+        let pembinaSyncMap = {};
+        try {
+            const { getPembinaSyncInfo } = require('../utils/notifikasiHelper');
+            const syncRes = await getPembinaSyncInfo(lembaga);
+            pembinaAnggotaList = syncRes.anggotaList || [];
+            pembinaSyncMap = syncRes.syncMap || {};
+        } catch (syncErr) {
+            console.error('[RekapGlobal] Gagal memuat sinkron pembina LDII:', syncErr.message);
+        }
 
         return res.render('rekap_global_form', {
+            pembinaAnggotaList,
+            pembinaSyncMap,
             pengaturan,
             userSession: user,
             lembaga,
