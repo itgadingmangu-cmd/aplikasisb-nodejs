@@ -83,8 +83,11 @@ async function recreateWahaSession(cfg) {
 }
 
 router.get('/wa-gateway', function(req, res) {
-  var cfg = getWahaConfig();
-  res.render('superadmin_wa_gateway', { sessionName: cfg.session });
+  if (req.query && req.query.standalone === '1') {
+    var cfg = getWahaConfig();
+    return res.render('superadmin_wa_gateway', { sessionName: cfg.session });
+  }
+  return res.redirect('/?tab=wa-gateway');
 });
 
 router.get('/wa-gateway/api/status', async function(req, res) {
@@ -202,21 +205,13 @@ router.post('/wa-gateway/api/test-send', async function(req, res) {
     if (!phone || !message) {
       return res.json({ ok: false, message: 'Nomor dan pesan wajib diisi.' });
     }
-    var digits = phone.replace(/\D/g, '');
-    if (!digits) {
-      return res.json({ ok: false, message: 'Format nomor tidak valid.' });
+    var waHelper = require('../utils/waHelper');
+    var result = await waHelper.kirimWaSingle(phone, message);
+    if (result && result.ok) {
+      return res.json({ ok: true, message: 'OK', number: result.number });
     }
-    if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-    else if (digits.startsWith('8')) digits = '62' + digits;
-    var chatId = digits + '@c.us';
-    var cfg = getWahaConfig();
-    var r = await fetch(cfg.baseUrl + '/api/sendText', {
-      method: 'POST',
-      headers: { 'X-Api-Key': cfg.apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session: cfg.session, chatId: chatId, text: message })
-    });
-    var text = await r.text();
-    return res.json({ ok: r.ok, message: r.ok ? 'OK' : ('HTTP ' + r.status + ': ' + text) });
+    var msg = (result && (result.error || result.reason)) || (result && result.status ? 'HTTP ' + result.status : 'Gagal mengirim pesan.');
+    return res.json({ ok: false, message: msg });
   } catch (err) {
     return res.json({ ok: false, message: err.message });
   }

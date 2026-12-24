@@ -20,6 +20,12 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function makeTimeoutSignal(ms) {
+  return (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function')
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 async function kirimWaSingle(rawNumber, pesan) {
   if (String(process.env.WA_ENABLED || 'false').toLowerCase() !== 'true') {
     return { ok: false, skipped: true, reason: 'WA_ENABLED=false' };
@@ -31,40 +37,37 @@ async function kirimWaSingle(rawNumber, pesan) {
   const provider = String(process.env.WA_PROVIDER || 'evolution').trim().toLowerCase();
   const baseUrl = String(process.env.WA_API_URL || '').replace(/\/+$/, '');
   const apiKey = String(process.env.WA_API_KEY || '');
-  const instance = String(process.env.WA_INSTANCE || 'default');
+  const session = String(process.env.WA_SESSION || process.env.WA_INSTANCE || 'default');
+  const signal = makeTimeoutSignal(15000);
 
   try {
     let res;
     if (provider === 'evolution') {
-      // Evolution API v1/v2: POST {WA_API_URL}/message/sendText/{WA_INSTANCE}
       if (!baseUrl) return { ok: false, reason: 'WA_API_URL kosong' };
-      res = await fetch(`${baseUrl}/message/sendText/${encodeURIComponent(instance)}`, {
+      res = await fetch(baseUrl + '/message/sendText/' + encodeURIComponent(session), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'apikey': apiKey
         },
-        body: JSON.stringify({
-          number,
-          text: pesan
-        })
+        body: JSON.stringify({ number, text: pesan }),
+        signal
       });
     } else if (provider === 'waha') {
-      // WAHA: POST {WA_API_URL}/api/sendText
       if (!baseUrl) return { ok: false, reason: 'WA_API_URL kosong' };
       const headers = { 'Content-Type': 'application/json' };
       if (apiKey) headers['X-Api-Key'] = apiKey;
-      res = await fetch(`${baseUrl}/api/sendText`, {
+      res = await fetch(baseUrl + '/api/sendText', {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          session: instance,
-          chatId: `${number}@c.us`,
+          session,
+          chatId: number + '@c.us',
           text: pesan
-        })
+        }),
+        signal
       });
     } else if (provider === 'fonnte') {
-      // Fonnte: POST https://api.fonnte.com/send
       const url = baseUrl || 'https://api.fonnte.com/send';
       res = await fetch(url, {
         method: 'POST',
@@ -75,20 +78,22 @@ async function kirimWaSingle(rawNumber, pesan) {
         body: JSON.stringify({
           target: number,
           message: pesan
-        })
+        }),
+        signal
       });
     } else {
-      return { ok: false, reason: `Provider WA tidak dikenal: ${provider}` };
+      return { ok: false, reason: 'Provider WA tidak dikenal: ' + provider };
     }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      console.error(`[WAHelper] Gagal kirim ke ${number} (${res.status}):`, errText.slice(0, 200));
-      return { ok: false, status: res.status };
+      const shortErr = errText.slice(0, 200);
+      console.error('[WAHelper] Gagal kirim ke ' + number + ' (' + res.status + '):', shortErr);
+      return { ok: false, status: res.status, error: shortErr || ('HTTP ' + res.status) };
     }
     return { ok: true, number };
   } catch (err) {
-    console.error(`[WAHelper] Error kirim ke ${number}:`, err.message);
+    console.error('[WAHelper] Error kirim ke ' + number + ':', err.message);
     return { ok: false, error: err.message };
   }
 }

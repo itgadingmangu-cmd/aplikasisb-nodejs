@@ -181,6 +181,10 @@
       var tabBtn = document.querySelector("[data-bs-target='#modul-wa-gateway']");
       if (tabBtn) {
         tabBtn.addEventListener("shown.bs.tab", function() { window.waGwRefreshAll(); });
+        if (new URLSearchParams(window.location.search).get("tab") === "wa-gateway") {
+          if (window.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+          else tabBtn.click();
+        }
       }
       setInterval(function() {
         var pane = document.getElementById("modul-wa-gateway");
