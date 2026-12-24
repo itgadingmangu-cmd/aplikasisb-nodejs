@@ -5,6 +5,7 @@ const { getTemplateBody, renderTemplate } = require('./waTemplateHelper');
 
 /**
  * Helper terpusat untuk notifikasi in-app + WhatsApp personal berbasis template DB.
+ * Pengesahan global (lembagaId = null) memakai Opsi B Adaptif: 1 nomor WA = 1 pesan.
  * Fire-and-forget aman (tidak memutus proses utama jika WAHA offline).
  */
 
@@ -17,6 +18,10 @@ const PEMBINA_FIELDS = [
   { key: 'pembina_5', label: 'Pembina Jombang Selatan' },
   { key: 'pembina_6', label: 'Pembina Muhajir Gadingmangu' }
 ];
+
+function getDefaultBaseUrl() {
+  return String(process.env.APP_BASE_URL || 'https://portal.sisprojbg.online').replace(/\/+$/, '');
+}
 
 function isPengesahanRecipient(u) {
   if (!u) return false;
@@ -32,6 +37,28 @@ function isPengesahanRecipient(u) {
   if (uRole === 'bendahara_utama' || uRole === 'wakil_bendahara' || uJab.includes('bendahara')) return true;
   if (uRole === 'ketua_bidang' || uRole === 'anggota_bidang' || uJab.includes('bidang')) return true;
   return false;
+}
+
+function isPembinaAnggota(a) {
+  if (!a) return false;
+  const unsur = String(a.unsur || '').toLowerCase();
+  const jab = String(a.jabatan || '').toLowerCase();
+  return unsur.includes('pembina') || jab.includes('pembina') || jab.includes('penasihat');
+}
+
+function isGenericName(name) {
+  const n = normalizeNamaBasic(name);
+  if (!n) return true;
+  return (
+    n.startsWith('pengurus ') ||
+    n.startsWith('admin ') ||
+    n === 'sekretaris' ||
+    n === 'ketua' ||
+    n === 'bendahara' ||
+    n === 'wakil ketua' ||
+    n === 'wakil sekretaris' ||
+    n === 'wakil bendahara'
+  );
 }
 
 function formatRupiah(val) {
@@ -63,6 +90,31 @@ function buildFullLink(baseUrl, linkUrl) {
   return cleanBase + '/' + raw.replace(/^\/+/, '');
 }
 
+function joinLembagaNames(names = []) {
+  const clean = Array.from(new Set(names.map(n => String(n || '').trim()).filter(Boolean)));
+  if (clean.length === 0) return 'PUSAT / SEMUA LEMBAGA';
+  if (clean.length === 1) return clean[0];
+  if (clean.length === 2) return clean[0] + ' & ' + clean[1];
+  return clean.slice(0, -1).join(', ') + ' & ' + clean[clean.length - 1];
+}
+
+function mapLembagaMeta(row) {
+  const defaultUrl = getDefaultBaseUrl();
+  const namaAsli = String((row && row.nama_organisasi) || '').trim();
+  const namaLow = namaAsli.toLowerCase();
+  let url = defaultUrl;
+  if (namaLow.includes('ldii')) url = 'https://ldii.sisprojbg.online';
+  else if (namaLow.includes('senkom')) url = 'https://senkom.sisprojbg.online';
+  else if (namaLow.includes('persinas') || namaLow.includes('asad')) url = 'https://persinas.sisprojbg.online';
+  else if (namaLow.includes('forsgi')) url = 'https://forsgi.sisprojbg.online';
+  return {
+    id: row ? Number(row.id) : null,
+    nama: namaAsli ? namaAsli.toUpperCase() : 'PUSAT / SEMUA LEMBAGA',
+    url,
+    isLdii: namaLow.includes('ldii')
+  };
+}
+
 function normalizeNamaBasic(nama) {
   return String(nama || '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
@@ -72,17 +124,22 @@ function normalizeNamaLoose(nama) {
   s = s.split(',')[0];
   s = s.replace(/[().]/g, ' ');
   s = s.replace(/\s+/g, ' ').trim();
-  const prefixRe = /^(h|hj|kh|k h|ust|ustadz|ustadzah|dr|drs|dra|ir|prof|apt|akp|purn|akbp|kompol|iptu|ipda|aiptu|aipda|bripka|brigadir|briptu|bripda|kombes|brigjen|mayjen|letjen|irjen|kol|kolonel|letkol|mayor|kapten|lettu|letda|peltu|pelda|serma|serka|sertu|serda|kopka|koptu|kopda|praka|pratu|prada|pol|tni)\s+/i;
+  const prefixRe = /^(h|hj|kh|k h|ust|ustadz|ustadzah|dr|drs|dra|ir|prof|apt|kombespol|kombes pol|kombes|irjenpol|irjen pol|irjen|brigjenpol|brigjen pol|brigjen|mayjenpol|mayjen pol|mayjen|letjenpol|letjen pol|letjen|akp|purn|purnawirawan|akbp|kompol|iptu|ipda|aiptu|aipda|bripka|brigadir|briptu|bripda|kol|kolonel|letkol|mayor|kapten|lettu|letda|peltu|pelda|serma|serka|sertu|serda|kopka|koptu|kopda|praka|pratu|prada|pol|tni)\s+/i;
   let prev;
   do {
     prev = s;
     s = s.replace(prefixRe, '');
   } while (s !== prev);
+  const suffixRe = /\s+(s h|sh|s pd i|spdi|s pd|spd|s kom|skom|s t|st|s kep|skep|m kn|mkn|m si|msi|m pd|mpd|m hum|mhum)$/i;
+  do {
+    prev = s;
+    s = s.replace(suffixRe, '');
+  } while (s !== prev);
   s = s.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
   return s;
 }
 
-function findAnggotaByNama(anggotas, rawNama) {
+function findAnggotaByNama(anggotas, rawNama, minLooseLen = 3) {
   const basic = normalizeNamaBasic(rawNama);
   if (!basic || !Array.isArray(anggotas) || anggotas.length === 0) return null;
   const exactMatches = anggotas.filter(a => normalizeNamaBasic(a.nama_lengkap) === basic);
@@ -90,7 +147,7 @@ function findAnggotaByNama(anggotas, rawNama) {
     return exactMatches.find(a => normalizeWaNumber(a.no_hp)) || exactMatches[0];
   }
   const loose = normalizeNamaLoose(rawNama);
-  if (loose.length >= 3) {
+  if (loose.length >= minLooseLen) {
     const looseMatches = anggotas.filter(a => normalizeNamaLoose(a.nama_lengkap) === loose);
     if (looseMatches.length > 0) {
       return looseMatches.find(a => normalizeWaNumber(a.no_hp)) || looseMatches[0];
@@ -99,20 +156,108 @@ function findAnggotaByNama(anggotas, rawNama) {
   return null;
 }
 
+function buildPhoneIndex(anggotasAll, usersAll) {
+  const angByLem = new Map();
+  const angByBasic = new Map();
+  const angByLoose = new Map();
+  const usrByLem = new Map();
+  const usrByBasic = new Map();
+  const usrByLoose = new Map();
+
+  for (const a of anggotasAll) {
+    const lid = Number(a.lembagaId);
+    if (!angByLem.has(lid)) angByLem.set(lid, []);
+    angByLem.get(lid).push(a);
+
+    if (normalizeWaNumber(a.no_hp)) {
+      const b = normalizeNamaBasic(a.nama_lengkap);
+      const l = normalizeNamaLoose(a.nama_lengkap);
+      if (b && !angByBasic.has(b)) angByBasic.set(b, a);
+      if (l && l.length >= 5 && !angByLoose.has(l)) angByLoose.set(l, a);
+    }
+  }
+
+  for (const u of usersAll) {
+    const lid = Number(u.lembagaId);
+    if (!usrByLem.has(lid)) usrByLem.set(lid, []);
+    usrByLem.get(lid).push(u);
+
+    if (normalizeWaNumber(u.no_wa)) {
+      const b = normalizeNamaBasic(u.nama_lengkap);
+      const l = normalizeNamaLoose(u.nama_lengkap);
+      if (b && !usrByBasic.has(b)) usrByBasic.set(b, u);
+      if (l && l.length >= 5 && !usrByLoose.has(l)) usrByLoose.set(l, u);
+    }
+  }
+
+  function resolvePhone(rawNama, lembagaId, allowCross = true) {
+    const lid = Number(lembagaId);
+    const sameAng = angByLem.get(lid) || [];
+    const angSame = findAnggotaByNama(sameAng, rawNama, 3);
+    if (angSame && normalizeWaNumber(angSame.no_hp)) {
+      return { phone: normalizeWaNumber(angSame.no_hp), source: 'anggota_lokal' };
+    }
+
+    const sameUsr = usrByLem.get(lid) || [];
+    const b = normalizeNamaBasic(rawNama);
+    const l = normalizeNamaLoose(rawNama);
+    const usrSame = sameUsr.find(u =>
+      normalizeWaNumber(u.no_wa) &&
+      (normalizeNamaBasic(u.nama_lengkap) === b || (l.length >= 3 && normalizeNamaLoose(u.nama_lengkap) === l))
+    );
+    if (usrSame) {
+      return { phone: normalizeWaNumber(usrSame.no_wa), source: 'user_lokal' };
+    }
+
+    if (!allowCross) return null;
+
+    if (b && angByBasic.has(b)) return { phone: normalizeWaNumber(angByBasic.get(b).no_hp), source: 'anggota_lintas' };
+    if (l.length >= 5 && angByLoose.has(l)) return { phone: normalizeWaNumber(angByLoose.get(l).no_hp), source: 'anggota_lintas' };
+    if (b && usrByBasic.has(b)) return { phone: normalizeWaNumber(usrByBasic.get(b).no_wa), source: 'user_lintas' };
+    if (l.length >= 5 && usrByLoose.has(l)) return { phone: normalizeWaNumber(usrByLoose.get(l).no_wa), source: 'user_lintas' };
+    return null;
+  }
+
+  return { angByLem, resolvePhone };
+}
+
+function mergeGroupedTarget(byPhone, { phone, name, lembagaId, isLdii = false }) {
+  const num = normalizeWaNumber(phone);
+  if (!num) return;
+  const cleanName = String(name || '').trim() || 'Bapak/Ibu Pengurus';
+
+  if (!byPhone.has(num)) {
+    byPhone.set(num, {
+      phone: num,
+      name: cleanName,
+      isLdii: !!isLdii,
+      lembagaIds: new Set()
+    });
+  } else {
+    const entry = byPhone.get(num);
+    if (isGenericName(entry.name) && !isGenericName(cleanName)) {
+      entry.name = cleanName;
+      entry.isLdii = !!isLdii;
+    } else if (!entry.isLdii && isLdii && !isGenericName(cleanName)) {
+      entry.name = cleanName;
+      entry.isLdii = true;
+    }
+  }
+
+  if (lembagaId) {
+    byPhone.get(num).lembagaIds.add(Number(lembagaId));
+  }
+}
+
 async function resolveLembagaInfo(lembagaId) {
-  const defaultUrl = String(process.env.APP_BASE_URL || 'https://portal.sisprojbg.online').replace(/\/+$/, '');
+  const defaultUrl = getDefaultBaseUrl();
   const defaultNama = 'PUSAT / SEMUA LEMBAGA';
   if (!lembagaId || !Lembaga) return { url: defaultUrl, nama: defaultNama };
   try {
-    const lem = await Lembaga.findByPk(lembagaId, { attributes: ['nama_organisasi'], raw: true });
-    const namaAsli = String((lem && lem.nama_organisasi) || '').trim();
-    const namaLow = namaAsli.toLowerCase();
-    let url = defaultUrl;
-    if (namaLow.includes('ldii')) url = 'https://ldii.sisprojbg.online';
-    else if (namaLow.includes('senkom')) url = 'https://senkom.sisprojbg.online';
-    else if (namaLow.includes('persinas') || namaLow.includes('asad')) url = 'https://persinas.sisprojbg.online';
-    else if (namaLow.includes('forsgi')) url = 'https://forsgi.sisprojbg.online';
-    return { url, nama: namaAsli ? namaAsli.toUpperCase() : defaultNama };
+    const lem = await Lembaga.findByPk(lembagaId, { attributes: ['id', 'nama_organisasi'], raw: true });
+    if (!lem) return { url: defaultUrl, nama: defaultNama };
+    const meta = mapLembagaMeta(lem);
+    return { url: meta.url, nama: meta.nama };
   } catch (_) {
     return { url: defaultUrl, nama: defaultNama };
   }
@@ -190,78 +335,239 @@ async function getPembinaSyncInfo(lembagaObj) {
   return { anggotaList, syncMap, ldiiLembaga: ldii };
 }
 
-async function getPembinaRecipientsForBroadcast() {
+async function getPembinaRecipientsForBroadcast(lembagaId = null) {
   if (!Lembaga || !Anggota) return { matched: [], missing: [] };
   const allLembagas = await Lembaga.findAll({
     attributes: ['id', 'nama_organisasi', 'pembina_lembaga', 'pembina_senkom', 'pembina_1', 'pembina_2', 'pembina_3', 'pembina_4', 'pembina_5', 'pembina_6'],
     raw: true
   });
-  const ldii = allLembagas.find(r => String(r.nama_organisasi || '').toLowerCase().includes('ldii')) || null;
-  if (!ldii) return { matched: [], missing: [] };
+  const metaMap = new Map(allLembagas.map(l => [Number(l.id), mapLembagaMeta(l)]));
 
-  const entryMap = new Map();
-  const sourceIdsSet = new Set([Number(ldii.id)]);
-  const addNama = (val, srcLembagaId) => {
-    const clean = String(val || '').trim();
-    if (!clean) return;
-    const k = normalizeNamaLoose(clean) || normalizeNamaBasic(clean);
-    if (!k) return;
-    const srcId = Number(srcLembagaId);
-    sourceIdsSet.add(srcId);
-    if (!entryMap.has(k)) {
-      entryMap.set(k, { name: clean, sourceIds: new Set([srcId]) });
-    } else {
-      entryMap.get(k).sourceIds.add(srcId);
-    }
-  };
-
-  // Prioritaskan nama dari LDII sebagai nama sapaan utama
-  addNama(ldii.pembina_lembaga, ldii.id);
-  addNama(ldii.pembina_senkom, ldii.id);
-  for (let i = 1; i <= 6; i++) addNama(ldii['pembina_' + i], ldii.id);
-  for (const l of allLembagas) {
-    addNama(l.pembina_senkom, l.id);
-  }
-
-  if (entryMap.size === 0) return { matched: [], missing: [] };
-
-  const anggotas = await Anggota.findAll({
-    where: { lembagaId: { [Op.in]: Array.from(sourceIdsSet) } },
-    attributes: ['id', 'nama_lengkap', 'no_hp', 'lembagaId'],
+  const anggotasAll = await Anggota.findAll({
+    attributes: ['id', 'lembagaId', 'nama_lengkap', 'unsur', 'jabatan', 'no_hp'],
     raw: true
   });
-  const byLembaga = new Map();
-  for (const a of anggotas) {
-    const lid = Number(a.lembagaId);
-    if (!byLembaga.has(lid)) byLembaga.set(lid, []);
-    byLembaga.get(lid).push(a);
-  }
+  const usersAll = User
+    ? await User.findAll({ attributes: ['id', 'lembagaId', 'nama_lengkap', 'no_wa'], raw: true })
+    : [];
 
-  const ldiiId = Number(ldii.id);
-  const matched = [];
-  const missing = [];
-  for (const entry of entryMap.values()) {
-    const orderIds = [ldiiId, ...Array.from(entry.sourceIds).filter(id => id !== ldiiId)];
-    let foundWithHp = null;
-    let foundAny = null;
-    for (const lid of orderIds) {
-      const ang = findAnggotaByNama(byLembaga.get(lid) || [], entry.name);
-      if (!ang) continue;
-      if (!foundAny) foundAny = ang;
-      if (normalizeWaNumber(ang.no_hp)) {
-        foundWithHp = ang;
-        break;
+  const { resolvePhone } = buildPhoneIndex(anggotasAll, usersAll);
+  const byPhone = new Map();
+  const missingMap = new Map();
+
+  const targetLembagaFilter = lembagaId ? Number(lembagaId) : null;
+
+  // 1. Semua Anggota dengan unsur/jabatan Pembina atau Penasihat
+  for (const a of anggotasAll) {
+    if (!isPembinaAnggota(a)) continue;
+    const lid = Number(a.lembagaId);
+    if (targetLembagaFilter && lid !== targetLembagaFilter) continue;
+    const meta = metaMap.get(lid);
+    const direct = normalizeWaNumber(a.no_hp);
+    const resolved = direct ? { phone: direct } : resolvePhone(a.nama_lengkap, lid, true);
+    if (resolved) {
+      mergeGroupedTarget(byPhone, {
+        phone: resolved.phone,
+        name: a.nama_lengkap,
+        lembagaId: lid,
+        isLdii: !!(meta && meta.isLdii)
+      });
+    } else {
+      const mk = (normalizeNamaLoose(a.nama_lengkap) || normalizeNamaBasic(a.nama_lengkap)) + '@' + lid;
+      if (!missingMap.has(mk)) {
+        missingMap.set(mk, a.nama_lengkap + ' [' + (meta ? meta.nama : ('ID ' + lid)) + '] (No. HP kosong)');
       }
     }
-    if (foundWithHp) {
-      matched.push({ name: entry.name, phone: foundWithHp.no_hp });
-    } else if (foundAny) {
-      missing.push(entry.name + ' (No. HP kosong)');
-    } else {
-      missing.push(entry.name + ' (belum terdaftar di Anggota LDII / lembaga asal)');
+  }
+
+  // 2. Cadangan nama dari kolom pembina_lembaga, pembina_senkom, pembina_1..6
+  for (const l of allLembagas) {
+    const lid = Number(l.id);
+    if (targetLembagaFilter && lid !== targetLembagaFilter) continue;
+    const meta = metaMap.get(lid);
+    const legacyNames = [l.pembina_lembaga, l.pembina_senkom];
+    for (let i = 1; i <= 6; i++) legacyNames.push(l['pembina_' + i]);
+
+    for (const raw of legacyNames) {
+      const clean = String(raw || '').trim();
+      if (!clean) continue;
+      const resolved = resolvePhone(clean, lid, true);
+      if (resolved) {
+        mergeGroupedTarget(byPhone, {
+          phone: resolved.phone,
+          name: clean,
+          lembagaId: lid,
+          isLdii: !!(meta && meta.isLdii)
+        });
+      } else {
+        const mk = (normalizeNamaLoose(clean) || normalizeNamaBasic(clean)) + '@' + lid;
+        if (!missingMap.has(mk)) {
+          missingMap.set(mk, clean + ' [' + (meta ? meta.nama : ('ID ' + lid)) + '] (belum ada No. HP)');
+        }
+      }
     }
   }
-  return { matched, missing };
+
+  const matched = Array.from(byPhone.values()).map(e => ({
+    name: e.name,
+    phone: e.phone,
+    lembagaIds: Array.from(e.lembagaIds).sort((a, b) => a - b)
+  }));
+
+  return { matched, missing: Array.from(missingMap.values()) };
+}
+
+function finalizeGroupedWaTargets(byPhone, metaMap, forcedLembagaId = null) {
+  const defaultUrl = getDefaultBaseUrl();
+  const defaultNama = 'PUSAT / SEMUA LEMBAGA';
+  const items = [];
+
+  for (const entry of byPhone.values()) {
+    const lIds = Array.from(entry.lembagaIds).sort((a, b) => a - b);
+    let namaLembaga = defaultNama;
+    let linkWebsite = defaultUrl;
+
+    if (forcedLembagaId) {
+      const forcedMeta = metaMap.get(Number(forcedLembagaId));
+      if (forcedMeta) {
+        namaLembaga = forcedMeta.nama;
+        linkWebsite = forcedMeta.url;
+      }
+    } else if (lIds.length === 1) {
+      const singleMeta = metaMap.get(lIds[0]);
+      if (singleMeta) {
+        namaLembaga = singleMeta.nama;
+        linkWebsite = singleMeta.url;
+      }
+    } else if (lIds.length > 1) {
+      const metas = lIds.map(id => metaMap.get(id)).filter(Boolean);
+      if (metas.length === 1) {
+        namaLembaga = metas[0].nama;
+        linkWebsite = metas[0].url;
+      } else if (metas.length > 1) {
+        namaLembaga = joinLembagaNames(metas.map(m => m.nama));
+        linkWebsite = defaultUrl;
+      }
+    }
+
+    items.push({
+      phone: entry.phone,
+      name: entry.name,
+      lembagaIds: lIds,
+      lembagaCount: lIds.length,
+      nama_lembaga: namaLembaga,
+      link_website: linkWebsite
+    });
+  }
+
+  return items;
+}
+
+async function buildPengesahanWaPlan({ excludeUserId = null } = {}) {
+  const allLembagas = Lembaga
+    ? await Lembaga.findAll({
+      attributes: ['id', 'nama_organisasi', 'pembina_lembaga', 'pembina_senkom', 'pembina_1', 'pembina_2', 'pembina_3', 'pembina_4', 'pembina_5', 'pembina_6'],
+      raw: true
+    })
+    : [];
+  const metaMap = new Map(allLembagas.map(l => [Number(l.id), mapLembagaMeta(l)]));
+
+  const usersAll = User
+    ? await User.findAll({
+      attributes: ['id', 'nama_lengkap', 'role', 'jabatan', 'id_bidang', 'lembagaId', 'no_wa'],
+      raw: true
+    })
+    : [];
+  const anggotasAll = Anggota
+    ? await Anggota.findAll({
+      attributes: ['id', 'lembagaId', 'nama_lengkap', 'unsur', 'jabatan', 'no_hp'],
+      raw: true
+    })
+    : [];
+
+  const { resolvePhone } = buildPhoneIndex(anggotasAll, usersAll);
+  const byPhone = new Map();
+  const missingMap = new Map();
+
+  // 1. Akun Users sesuai filter pengesahan
+  for (const u of usersAll) {
+    if (excludeUserId && Number(u.id) === Number(excludeUserId)) continue;
+    if (!isPengesahanRecipient(u)) continue;
+    const lid = u.lembagaId ? Number(u.lembagaId) : null;
+    const meta = lid ? metaMap.get(lid) : null;
+    const direct = normalizeWaNumber(u.no_wa);
+    const resolved = direct
+      ? { phone: direct }
+      : (u.nama_lengkap ? resolvePhone(u.nama_lengkap, lid, true) : null);
+
+    if (resolved) {
+      mergeGroupedTarget(byPhone, {
+        phone: resolved.phone,
+        name: u.nama_lengkap,
+        lembagaId: lid,
+        isLdii: !!(meta && meta.isLdii)
+      });
+    } else {
+      const mk = 'U:' + (normalizeNamaLoose(u.nama_lengkap) || normalizeNamaBasic(u.nama_lengkap)) + '@' + (lid || 0);
+      if (!missingMap.has(mk)) {
+        missingMap.set(mk, u.nama_lengkap + ' [' + (meta ? meta.nama : '-') + ' / ' + (u.jabatan || u.role) + '] (No. HP kosong)');
+      }
+    }
+  }
+
+  // 2. Semua Anggota dengan unsur/jabatan Pembina atau Penasihat
+  for (const a of anggotasAll) {
+    if (!isPembinaAnggota(a)) continue;
+    const lid = Number(a.lembagaId);
+    const meta = metaMap.get(lid);
+    const direct = normalizeWaNumber(a.no_hp);
+    const resolved = direct ? { phone: direct } : resolvePhone(a.nama_lengkap, lid, true);
+    if (resolved) {
+      mergeGroupedTarget(byPhone, {
+        phone: resolved.phone,
+        name: a.nama_lengkap,
+        lembagaId: lid,
+        isLdii: !!(meta && meta.isLdii)
+      });
+    } else {
+      const mk = 'P:' + (normalizeNamaLoose(a.nama_lengkap) || normalizeNamaBasic(a.nama_lengkap)) + '@' + lid;
+      if (!missingMap.has(mk)) {
+        missingMap.set(mk, a.nama_lengkap + ' [' + (meta ? meta.nama : ('ID ' + lid)) + ' / Pembina] (No. HP kosong)');
+      }
+    }
+  }
+
+  // 3. Cadangan nama dari kolom pembina_lembaga, pembina_senkom, pembina_1..6
+  for (const l of allLembagas) {
+    const lid = Number(l.id);
+    const meta = metaMap.get(lid);
+    const legacyNames = [l.pembina_lembaga, l.pembina_senkom];
+    for (let i = 1; i <= 6; i++) legacyNames.push(l['pembina_' + i]);
+
+    for (const raw of legacyNames) {
+      const clean = String(raw || '').trim();
+      if (!clean) continue;
+      const resolved = resolvePhone(clean, lid, true);
+      if (resolved) {
+        mergeGroupedTarget(byPhone, {
+          phone: resolved.phone,
+          name: clean,
+          lembagaId: lid,
+          isLdii: !!(meta && meta.isLdii)
+        });
+      } else {
+        const mk = 'P:' + (normalizeNamaLoose(clean) || normalizeNamaBasic(clean)) + '@' + lid;
+        if (!missingMap.has(mk)) {
+          missingMap.set(mk, clean + ' [' + (meta ? meta.nama : ('ID ' + lid)) + ' / Pembina] (belum ada No. HP)');
+        }
+      }
+    }
+  }
+
+  return {
+    items: finalizeGroupedWaTargets(byPhone, metaMap, null),
+    missing: Array.from(missingMap.values())
+  };
 }
 
 async function buildProkerTemplateVars({ proposal, proker, pengajuUser = null, extra = {} } = {}) {
@@ -341,16 +647,15 @@ async function kirimNotif(opts = {}) {
     if (lembagaId) whereUser.lembagaId = lembagaId;
 
     const matchedUsersMap = new Map();
+    const rolesLower = targetRoles.map(r => String(r).toLowerCase());
+    const isPengesahan = rolesLower.includes('pengesahan');
+    const isSemua = rolesLower.includes('semua');
 
     if (targetRoles.length > 0 || bidangId || penerimaSet.size > 0) {
       const users = await User.findAll({
         where: whereUser,
         attributes: ['id', 'nama_lengkap', 'role', 'jabatan', 'id_bidang', 'lembagaId', 'no_wa']
       });
-
-      const rolesLower = targetRoles.map(r => String(r).toLowerCase());
-      const isSemua = rolesLower.includes('semua');
-      const isPengesahan = rolesLower.includes('pengesahan');
 
       for (const u of users) {
         const uRole = String(u.role || '').toLowerCase();
@@ -417,77 +722,114 @@ async function kirimNotif(opts = {}) {
       savedCount = rows.length;
     }
 
-    // 2. Kirim ke WhatsApp (Asynchronous, Personal + Deduplikasi Nomor)
+    // 2. Kirim ke WhatsApp (Asynchronous, Personal + Opsi B Adaptif per nomor)
     if (String(process.env.WA_ENABLED || 'false').toLowerCase() === 'true' && (matchedUsersMap.size > 0 || includePembina)) {
       (async () => {
         try {
-          const waTargets = [];
-          const usersNeedFallback = [];
+          let targets = [];
 
-          for (const u of matchedUsersMap.values()) {
-            const validWa = normalizeWaNumber(u.no_wa);
-            if (validWa) {
-              waTargets.push({ phone: validWa, name: u.nama_lengkap || 'Bapak/Ibu Pengurus' });
-            } else if (u.nama_lengkap && u.lembagaId) {
-              usersNeedFallback.push(u);
+          if (!lembagaId && isPengesahan && includePembina) {
+            const plan = await buildPengesahanWaPlan({ excludeUserId });
+            targets = plan.items;
+            const multiCount = targets.filter(t => t.lembagaCount > 1).length;
+            console.log('[NotifikasiHelper] Pengesahan Opsi B Adaptif:', targets.length, 'nomor unik (' + multiCount + ' multi-lembaga),', plan.missing.length, 'tanpa No. HP');
+            if (plan.missing.length > 0) {
+              console.warn('[NotifikasiHelper] Belum punya No. HP:', plan.missing.join('; '));
             }
-          }
+          } else {
+            const allLembagas = Lembaga
+              ? await Lembaga.findAll({ attributes: ['id', 'nama_organisasi'], raw: true })
+              : [];
+            const metaMap = new Map(allLembagas.map(l => [Number(l.id), mapLembagaMeta(l)]));
 
-          if (usersNeedFallback.length > 0 && Anggota) {
-            const lembagaIds = Array.from(new Set(usersNeedFallback.map(u => u.lembagaId)));
-            const anggotas = await Anggota.findAll({
-              where: { lembagaId: { [Op.in]: lembagaIds }, no_hp: { [Op.ne]: null } },
-              attributes: ['lembagaId', 'nama_lengkap', 'no_hp'],
-              raw: true
-            });
-            const byLembaga = new Map();
-            for (const a of anggotas) {
-              if (!byLembaga.has(a.lembagaId)) byLembaga.set(a.lembagaId, []);
-              byLembaga.get(a.lembagaId).push(a);
-            }
-            for (const u of usersNeedFallback) {
-              const ang = findAnggotaByNama(byLembaga.get(u.lembagaId) || [], u.nama_lengkap);
-              if (ang && normalizeWaNumber(ang.no_hp)) {
-                waTargets.push({ phone: ang.no_hp, name: u.nama_lengkap || ang.nama_lengkap });
+            const byPhone = new Map();
+            const usersNeedFallback = [];
+
+            for (const u of matchedUsersMap.values()) {
+              const lid = u.lembagaId ? Number(u.lembagaId) : null;
+              const meta = lid ? metaMap.get(lid) : null;
+              const validWa = normalizeWaNumber(u.no_wa);
+              if (validWa) {
+                mergeGroupedTarget(byPhone, {
+                  phone: validWa,
+                  name: u.nama_lengkap,
+                  lembagaId: lid,
+                  isLdii: !!(meta && meta.isLdii)
+                });
+              } else if (u.nama_lengkap && lid) {
+                usersNeedFallback.push(u);
               }
             }
+
+            if (usersNeedFallback.length > 0 && Anggota) {
+              const allowCross = !lembagaId;
+              const whereAng = allowCross
+                ? { no_hp: { [Op.ne]: null } }
+                : { lembagaId: { [Op.in]: Array.from(new Set(usersNeedFallback.map(u => u.lembagaId))) }, no_hp: { [Op.ne]: null } };
+              const anggotas = await Anggota.findAll({
+                where: whereAng,
+                attributes: ['lembagaId', 'nama_lengkap', 'no_hp'],
+                raw: true
+              });
+              const { resolvePhone } = buildPhoneIndex(anggotas, []);
+              for (const u of usersNeedFallback) {
+                const res = resolvePhone(u.nama_lengkap, u.lembagaId, allowCross);
+                if (res) {
+                  const meta = metaMap.get(Number(u.lembagaId));
+                  mergeGroupedTarget(byPhone, {
+                    phone: res.phone,
+                    name: u.nama_lengkap,
+                    lembagaId: u.lembagaId,
+                    isLdii: !!(meta && meta.isLdii)
+                  });
+                }
+              }
+            }
+
+            if (includePembina) {
+              const pembinaRes = await getPembinaRecipientsForBroadcast(lembagaId);
+              for (const p of pembinaRes.matched) {
+                for (const pid of p.lembagaIds) {
+                  const meta = metaMap.get(Number(pid));
+                  mergeGroupedTarget(byPhone, {
+                    phone: p.phone,
+                    name: p.name,
+                    lembagaId: pid,
+                    isLdii: !!(meta && meta.isLdii)
+                  });
+                }
+              }
+              if (pembinaRes.missing.length > 0) {
+                console.warn('[NotifikasiHelper] Pembina tanpa No. HP:', pembinaRes.missing.join('; '));
+              }
+            }
+
+            targets = finalizeGroupedWaTargets(byPhone, metaMap, lembagaId);
           }
 
-          if (includePembina) {
-            const pembinaRes = await getPembinaRecipientsForBroadcast();
-            for (const p of pembinaRes.matched) {
-              waTargets.push({ phone: p.phone, name: p.name });
-            }
-            if (pembinaRes.missing.length > 0) {
-              console.warn('[NotifikasiHelper] Pembina tanpa no_hp/belum di Anggota LDII:', pembinaRes.missing.join('; '));
-            }
-            console.log('[NotifikasiHelper] Pembina tersinkron untuk broadcast:', pembinaRes.matched.length);
-          }
-
-          if (waTargets.length > 0) {
-            const lemInfo = await resolveLembagaInfo(lembagaId);
-            const fullLink = buildFullLink(lemInfo.url, link_url);
+          if (targets.length > 0) {
             const tplBody = templateKey ? await getTemplateBody(templateKey) : null;
 
-            const waItems = waTargets.map(target => {
+            const waItems = targets.map(target => {
+              const fullLink = buildFullLink(target.link_website, link_url);
               let text;
               if (tplBody) {
                 text = renderTemplate(tplBody, Object.assign({
-                  nama_lembaga: lemInfo.nama,
+                  nama_lembaga: target.nama_lembaga,
                   nama_penerima: target.name,
                   tahun: String(tahun || new Date().getFullYear()),
                   waktu: formatWaktuWIB(),
                   link_sistem: fullLink,
-                  link_website: lemInfo.url
+                  link_website: target.link_website
                 }, templateVars));
               } else {
                 text = [
-                  lemInfo.nama,
+                  target.nama_lembaga,
                   '*' + judul + '*',
                   '',
                   pesan,
                   fullLink ? '\nBuka aplikasi: ' + fullLink : '',
-                  '🌐 ' + lemInfo.url
+                  '🌐 ' + target.link_website
                 ].join('\n').trim();
               }
               return { phone: target.phone, text };
@@ -517,6 +859,7 @@ module.exports = {
   formatWaktuWIB,
   getPembinaSyncInfo,
   getPembinaRecipientsForBroadcast,
+  buildPengesahanWaPlan,
   isPengesahanRecipient,
   PEMBINA_FIELDS
 };
