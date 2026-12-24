@@ -18,6 +18,22 @@ const PEMBINA_FIELDS = [
   { key: 'pembina_6', label: 'Pembina Muhajir Gadingmangu' }
 ];
 
+function isPengesahanRecipient(u) {
+  if (!u) return false;
+  const uRole = String(u.role || '').trim().toLowerCase();
+  const uJab = String(u.jabatan || '').trim().toLowerCase();
+  if (!uRole && !uJab) return false;
+  if (uRole === 'superadmin') return false;
+  if (uRole === 'korda' || uJab.includes('korda') || uJab.includes('koordinator daerah')) return false;
+  if (uRole === 'anggota' && !uJab.includes('bidang')) return false;
+
+  if (uRole === 'ketua' || uRole === 'wakil_ketua' || uJab === 'ketua' || uJab.includes('wakil ketua')) return true;
+  if (uRole === 'sekretaris' || uRole === 'wakil_sekretaris' || uJab.includes('sekretaris')) return true;
+  if (uRole === 'bendahara_utama' || uRole === 'wakil_bendahara' || uJab.includes('bendahara')) return true;
+  if (uRole === 'ketua_bidang' || uRole === 'anggota_bidang' || uJab.includes('bidang')) return true;
+  return false;
+}
+
 function formatRupiah(val) {
   const num = Number(val);
   if (!Number.isFinite(num) || num <= 0) return '-';
@@ -334,12 +350,18 @@ async function kirimNotif(opts = {}) {
 
       const rolesLower = targetRoles.map(r => String(r).toLowerCase());
       const isSemua = rolesLower.includes('semua');
+      const isPengesahan = rolesLower.includes('pengesahan');
 
       for (const u of users) {
         const uRole = String(u.role || '').toLowerCase();
         const uJab = String(u.jabatan || '').toLowerCase();
 
         if (penerimaSet.has(u.id)) {
+          matchedUsersMap.set(u.id, u);
+          continue;
+        }
+        if (isPengesahan && isPengesahanRecipient(u)) {
+          penerimaSet.add(u.id);
           matchedUsersMap.set(u.id, u);
           continue;
         }
@@ -495,5 +517,6 @@ module.exports = {
   formatWaktuWIB,
   getPembinaSyncInfo,
   getPembinaRecipientsForBroadcast,
+  isPengesahanRecipient,
   PEMBINA_FIELDS
 };

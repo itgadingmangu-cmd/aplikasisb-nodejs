@@ -830,7 +830,7 @@ app.post('/siklus-ta/toggle-lock/:tahun', isAuthenticated, isSuperAdmin, async (
             const { kirimNotif, formatWaktuWIB } = require('./utils/notifikasiHelper');
             kirimNotif({
                 lembagaId: null,
-                targetRoles: ['semua'],
+                targetRoles: ['pengesahan'],
                 excludeUserId: req.session.user ? req.session.user.id : null,
                 judul: `Proker & RAB TA ${tahunStr} Resmi Disahkan`,
                 pesan: `Anggaran & Program Kerja Tahun ${tahunStr} telah dikunci/disahkan oleh Pimpinan Pusat. Bidang kini dapat mulai mengajukan proposal kegiatan.`,
